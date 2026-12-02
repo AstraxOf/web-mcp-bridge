@@ -51,6 +51,7 @@
       this.lastSendAt = 0;
       this.rescan = () => {};
       this.malformedStableMs = MALFORMED_STABLE_MS;
+      this.deliverySnap = null;
       this.sendSnap = null;       // v1.7.1: foto de los mensajes del asistente en el ultimo envio (usuario o resultado)
     }
 
@@ -123,7 +124,7 @@
         const now = Date.now();
         const streaming = this.isStreaming();
         const messages = this.getAssistantMessages();
-        if (this.lastDeliveryAt && (streaming || messages.length > this.msgsAtDelivery)) this.genSinceDelivery = true;
+        if (this.lastDeliveryAt && this.hasReacted()) this.genSinceDelivery = true;
         if (streaming) {
           this.lastActivity = now;
           this.baselineUntil = 0;                              // hay generación en vivo: la conversación no es «antigua»
@@ -142,10 +143,10 @@
         // v1.7.0: la ventana «baseline» solo memoriza llamadas ANTIGUAS. Si el usuario acaba de enviar algo (o la extensión
         // acaba de entregar un resultado) y ya llegó un mensaje nuevo, esa respuesta NO es antigua: antes, en pestañas lentas
         // (Gemini), la respuesta caía dentro de la ventana y se memorizaba sin ejecutarse (hasta recargar la página).
-        const expecting = this.pendingReply && now - this.lastSendAt < 300_000 && messages.length > this.msgsAtSend
+        const expecting = this.pendingReply && now - this.lastSendAt < 300_000 && this.isNewAssistantResponse(messages)
           && (location.pathname === this.pathAtSend || this.freshChat);
         const baseline = now < this.baselineUntil && !expecting;
-        const sig = `${location.pathname}|${messages.length}|${last}|${text.length}`;
+        const sig = `${location.pathname}|${messages.length}|${last}|${WMB.hash(text)}`;
         if (!baseline && sig === lastSig) return;
         lastSig = sig;
 
@@ -160,15 +161,12 @@
             if (!baseline && !this.#isFresh(messages, text)) { this.debug?.('err', tr('ad.sameMsg')); return; }
             let id = `${this.getMessageKey(element, i)}#${n}:${WMB.hash(JSON.stringify(call))}`;
             if (this.executed.has(id)) {
-              // Misma llamada ya ejecutada. Solo es una REPETICION real (la IA espera respuesta otra vez) si contesto despues de
-              // recibir el resultado y esta es su ultima respuesta; si no, es un repintado de la pagina y se ignora.
-              if (baseline || i !== last || streaming || n !== 0 || !this.genSinceDelivery) return;
-              id = `${id}~r${this.deliveries}`;
-              if (this.executed.has(id)) return;
+              // El mismo mensaje y la misma llamada ya se procesaron.
+              return;
             }
             this.#remember(id);
             // Protocolo: una llamada por mensaje → solo se ejecuta la primera.
-            if (!baseline && n === 0) callback({ id, call, element, extra: calls.length - 1 });
+            if (!baseline && n === 0) callback({ id, call, element, responseIndex: i, responseText: text, extra: calls.length - 1 });
           });
           const looksBad = !baseline && i === last && !calls.length && !streaming && Boolean(WMB.looksMalformed?.(text));
           const quiet = now - stableSince >= this.malformedStableMs;
@@ -179,7 +177,7 @@
             if (!this.executed.has(badId)) { this.#remember(badId); callback({ id: badId, malformed: true, text, element }); }
           }
           if (!baseline && i === last && !calls.length && !streaming && onDone) {
-            const doneKey = `${this.getMessageKey(element, i)}:${text.length}`;
+            const doneKey = `${this.getMessageKey(element, i)}:${WMB.hash(text)}`;
             if (doneKey !== lastDone) { lastDone = doneKey; onDone({ text, element }); }
           }
         }
@@ -297,7 +295,7 @@
 
     /**
      * Escribe el resultado de la herramienta en el chat y (opcionalmente) lo envía, COMPROBANDO que el chat lo aceptó:
-     * reintenta el envío y, si la pestaña está oculta y sigue sin salir, la trae al frente un instante.
+     * Se hace un solo intento: un envío sin confirmar todavía puede aceptarse más tarde.
      * @param {string} text mensaje ya formateado
      * @param {{autoSend?:boolean, settleMs?:number}} options `settleMs`: espera a que termine de subirse un adjunto
      */
@@ -309,7 +307,6 @@
       this.lastDeliveryAt = Date.now();
       this.genSinceDelivery = false;
       this.msgsAtDelivery = this.getAssistantMessages().length;
-      this.#expectReply();
       // v1.7.0: NUNCA acumular. Si quedó un resultado/aviso viejo en el cuadro (un envío anterior que no salió), se quita ahora.
       try {
         if (await WMB.dom.purgeStale(composer)) this.debug?.('err', tr('ad.purged'));
@@ -320,22 +317,13 @@
       if (!autoSend) return { ok: true };
       if (settleMs) await WMB.sleep(settleMs);
 
-      // v1.7.0: hasta 3 envíos automáticos, cada uno con un método distinto (botón -> Enter + botón -> Ctrl+Enter / formulario).
-      // En cada intento se comprueba que el texto SALIÓ del cuadro; si ya no está, el chat lo consumió y no se reenvía.
-      const marker = this.#marker(text);
-      let sent = false;
-      for (let n = 1; n <= 3 && !sent; n += 1) {
-        if (n > 1) {
-          await WMB.sleep(1200); // v1.7.1: margen para chats lentos; reenviar sin esperar duplicaba el mensaje (otro eco)
-          const now = this.getComposer();
-          if (!now || (marker && !this.#norm(WMB.dom.getText(now)).includes(marker))) { sent = true; break; }
-          this.debug?.('err', tr('ad.sendTry', { n }));
-        }
-        const token = n === 3 && this.options.focusFallback && WMB.isBackground() ? await WMB.bg({ type: 'FOCUS_TAB' }) : null;
-        if (token) await WMB.sleep(800);
-        sent = (await this.#attemptSend(n, n === 1 && settleMs ? 30_000 : 4000)) && (await this.#confirmSent(text));
-        if (token?.prev) WMB.bg({ type: 'RESTORE_FOCUS', prev: token.prev });
-      }
+      // Wait until the previous generation has finished, then capture the state immediately before submitting.
+      const idle = await WMB.waitFor(() => !this.isStreaming(), { timeout: settleMs ? 30_000 : 4000, interval: 200 });
+      if (!idle) return { ok: false, error: tr('ad.sendFail') };
+      this.#expectReply();
+      this.deliverySnap = this.sendSnap;
+      // Platform submit overrides may retry; use one button press or Enter instead.
+      const sent = (await BaseAdapter.prototype.submit.call(this, settleMs ? 30_000 : 4000)) && (await this.#confirmSent(text));
       if (sent) this.awaitingSince = Date.now();
       return sent ? { ok: true } : { ok: false, error: tr('ad.sendFail') };
     }
@@ -358,42 +346,11 @@
     #norm(value) { return String(value ?? '').replace(/\s+/g, ' ').trim(); }
     #marker(text) { return this.#norm(text).slice(0, 60); }
 
-    /** ¿La IA ya reaccionó al último resultado entregado? (empezó a generar o apareció un mensaje nuevo). */
+    /** ¿La IA cambió o añadió un mensaje después del último resultado? */
     hasReacted() {
-      return this.genSinceDelivery || this.isStreaming() || this.getAssistantMessages().length > this.msgsAtDelivery;
+      return Boolean(this.deliverySnap && this.isNewAssistantResponse(this.getAssistantMessages(), this.deliverySnap));
     }
 
-    /** Un intento de envío. 1 = botón (o Enter); 2 = Enter completo + botón; 3 = Ctrl+Enter + formulario + botón. */
-    async #attemptSend(n, timeout) {
-      if (n === 1) return this.submit(timeout); // DeepSeek trae su propio submit()
-      const composer = this.getComposer();
-      if (!composer) return false;
-      composer.focus();
-      // «Empujón»: algunos chats (React) solo habilitan el botón tras un evento de entrada.
-      try { composer.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: '' })); } catch { /* noop */ }
-      await WMB.sleep(250);
-      const press = (extra = {}) => {
-        const init = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true, ...extra };
-        for (const type of ['keydown', 'keypress', 'keyup']) composer.dispatchEvent(new KeyboardEvent(type, init));
-      };
-      const consumed = () => { const c = this.getComposer(); return !c || !WMB.dom.getText(c).trim(); };
-      const clickButton = () => {
-        const b = this.getSendButton();
-        if (b && !b.disabled && b.getAttribute('aria-disabled') !== 'true') b.click();
-      };
-      if (n === 2) {
-        press();
-        if (await WMB.waitFor(consumed, { timeout: 900, interval: 150 })) return true;
-        clickButton();
-        return true;
-      }
-      press({ ctrlKey: true });
-      if (await WMB.waitFor(consumed, { timeout: 900, interval: 150 })) return true;
-      try { composer.closest('form')?.requestSubmit?.(); } catch { /* noop */ }
-      if (await WMB.waitFor(consumed, { timeout: 900, interval: 150 })) return true;
-      clickButton();
-      return true;
-    }
     /** Marca que se espera una respuesta nueva (tras enviar el usuario o tras entregar un resultado). */
     #expectReply() {
       this.pendingReply = true;
@@ -410,17 +367,36 @@
      */
     #snapshot() {
       const messages = this.getAssistantMessages();
-      const hashes = new Set();
-      for (const el of messages) { const t = (el.textContent || '').trim(); if (t) hashes.add(WMB.hash(t)); }
-      return { count: messages.length, hashes, path: location.pathname };
+      return { path: location.pathname, allowNavigation: this.freshChat, entries: messages.map((el, i) => ({
+        key: this.getMessageKey(el, i), text: (el.textContent || '').trim(),
+      })) };
     }
 
-    /** ¿El ultimo mensaje es NUEVO desde el ultimo envio? (un mensaje viejo repintado o remontado NO lo es). */
-    #isFresh(messages, text) {
-      const s = this.sendSnap;
-      if (!s || s.path !== location.pathname) return true;
-      if (!s.hashes.has(WMB.hash(String(text).trim()))) return true;
-      return messages.length === s.count + 1; // texto identico pero llego UN mensaje mas: repeticion real de la IA
+    /** Compare identity and content, so a rerender alone is not a response. */
+    isNewAssistantResponse(messages = this.getAssistantMessages(), snapshot = this.sendSnap) {
+      if (!snapshot) return true;
+      if (snapshot.path !== location.pathname && !snapshot.allowNavigation) return false;
+      const i = messages.length - 1;
+      if (i < 0) return false;
+      const text = (messages[i].textContent || '').trim();
+      if (!text) return false;
+      const key = this.getMessageKey(messages[i], i);
+      const previous = snapshot.entries.find((entry) => entry.key === key);
+      if (previous) return previous.text !== text;
+      // Index-based keys support platforms without message IDs, including identical new replies.
+      return !snapshot.entries.some((entry) => entry.key === key);
+    }
+
+    #isFresh(messages) { return this.isNewAssistantResponse(messages); }
+
+    isCurrentResponse(detected) {
+      if (detected.responseIndex === undefined) return true;
+      const messages = this.getAssistantMessages();
+      const index = messages.length - 1;
+      if (index !== detected.responseIndex || index < 0) return false;
+      const current = messages[index];
+      return this.getMessageKey(current, index) === this.getMessageKey(detected.element, index)
+        && current.textContent === detected.responseText;
     }
 
     /** Texto del ultimo mensaje del asistente con contenido. */

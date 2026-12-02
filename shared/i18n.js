@@ -475,7 +475,7 @@
     'ad.sameMsg': [`Call ignored: it's the same message as before (no new reply from the AI).`, `Llamada ignorada: el mensaje es el mismo de antes (no hay respuesta nueva de la IA).`],
     'ad.purged': [`There was an old unsent result in the text box: I removed it so it isn't repeated.`, `Había un resultado viejo sin enviar en el cuadro de texto: lo quité para no repetirlo.`],
     'ad.sendTry': [`Send {n}/3: the chat didn't take the message; trying another method…`, `Envío {n}/3: el chat no aceptó el mensaje; pruebo otro método…`],
-    'ad.sendFail': [`Couldn't send to the chat after 3 automatic attempts.`, `No se pudo enviar al chat tras 3 intentos automáticos.`],
+    'ad.sendFail': [`Could not confirm the result was sent to the chat.`, `No se pudo confirmar el envío del resultado al chat.`],
     'ad.cg.detected': [`call detected, running…`, `llamada detectada, ejecutando…`],
     'ad.ds.dup': [`DeepSeek · identical call already in progress: ignored`, `DeepSeek · llamada idéntica ya en curso: ignorada`],
 
@@ -521,7 +521,7 @@
     'cb.log.dropCatalog': [`Catalog result dropped: there's already something newer in the chat.`, `Resultado del catálogo descartado: ya hay algo mas nuevo en el chat.`],
     'cb.log.noReact': [`The AI didn't react to the result (check {r}/{max}): sending it again.`, `La IA no reaccionó al resultado (verificación {r}/{max}): lo vuelvo a enviar.`],
     'cb.log.notOut': [`The result never reached the chat (check {r}/{max}): sending it again.`, `El resultado no salió al chat (verificación {r}/{max}): lo vuelvo a enviar.`],
-    'cb.log.stillSilent': [`Still no reply from the AI after resending and re-running. Check the chat.`, `Sigo sin respuesta de la IA tras reenviar y volver a ejecutar. Revisa el chat.`],
+    'cb.log.stillSilent': [`No new AI response was detected yet. Check the chat.`, `Todavía no se detectó una nueva respuesta de la IA. Revisa el chat.`],
     'cb.log.rerun': [`No reaction after {max} checks: running the JSON the AI left again ({n}/{total}).`, `Sin reacción tras {max} verificaciones: ejecuto de nuevo el JSON que dejó la IA ({n}/{total}).`],
     'cb.log.badFormat': [`The AI keeps repeating an invalid format: I'll stop warning it. Check the chat.`, `La IA repite un formato invalido: dejo de avisarle. Revisa el chat.`],
     'cb.log.badBlock': [`Unreadable block ({n}/{max}): checking the AI has finished before warning it.`, `Bloque sin leer ({n}/{max}): compruebo que la IA ya termino antes de avisarle.`],

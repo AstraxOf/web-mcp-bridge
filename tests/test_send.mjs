@@ -1,4 +1,4 @@
-// Prueba de los 3 envíos automáticos de BaseAdapter.sendToolResult con un «chat» simulado (sin navegador).
+// Prueba del envío único de BaseAdapter.sendToolResult con un «chat» simulado (sin navegador).
 import assert from 'node:assert/strict';
 
 // ---- entorno mínimo ----
@@ -70,37 +70,40 @@ reset({ click: 'clear' });
 let r = await adapter.sendToolResult(TEXT);
 assert.equal(r.ok, true); assert.deepEqual(log, ['click']);
 
-// 2) el botón no hace nada, Enter sí -> segundo intento
+// A submission whose acceptance is uncertain must not be submitted a second time.
 reset({ enter: 'clear' });
 r = await adapter.sendToolResult(TEXT);
-assert.equal(r.ok, true); assert.ok(log.includes('enter') && !log.includes('ctrl'), `log=${log}`);
-
-// 3) solo Ctrl+Enter funciona -> tercer intento
-reset({ ctrl: 'clear' });
-r = await adapter.sendToolResult(TEXT);
-assert.equal(r.ok, true); assert.ok(log.includes('ctrl'), `log=${log}`);
-
-// 4) solo el formulario funciona (tercer intento, tras Ctrl+Enter)
-reset({ form: 'clear' });
-r = await adapter.sendToolResult(TEXT);
-assert.equal(r.ok, true); assert.ok(log.includes('form'), `log=${log}`);
-
-// 5) nada funciona -> falla tras 3 intentos y el texto sigue en el cuadro (no se pierde)
-reset({});
-r = await adapter.sendToolResult(TEXT);
-assert.equal(r.ok, false); assert.match(r.error, /3 automatic attempts/);
+assert.equal(r.ok, false);
+assert.deepEqual(log, ['click']);
 assert.ok(composer.value.includes('hola mundo'));
 
-// 6) confirmación lenta: el texto sale del cuadro tarde -> NO se reenvía por segunda vez
+// A delayed acceptance still produces only one submission.
 reset({ click: 'late' });
 r = await adapter.sendToolResult(TEXT);
-assert.equal(r.ok, true); assert.deepEqual(log, ['click'], `no debe duplicar el envío: ${log}`);
+await sleep(250);
+assert.deepEqual(log, ['click']);
+assert.equal(composer.value, '');
 
-// 7) hasReacted: sin respuesta nueva = false; con mensaje nuevo o generando = true
+// Streaming and rerenders do not constitute a reaction; content and identity do.
+let messages = [];
+let streaming = false;
+adapter.getAssistantMessages = () => messages;
+adapter.isStreaming = () => streaming;
+const msg = (id, text) => ({ textContent: text, closest() { return this; }, getAttribute(name) { return name === 'data-message-id' ? id : null; } });
+messages = [msg('one', 'CALL:a')];
 reset({ click: 'clear' });
 await adapter.sendToolResult(TEXT);
+streaming = true;
+assert.equal(adapter.hasReacted(), false, 'a streaming indicator alone is not a response');
+streaming = false;
+assert.equal(adapter.hasReacted(), false, 'delayed generation remains pending');
+messages = [msg('one', 'CALL:a')];
 assert.equal(adapter.hasReacted(), false);
-adapter.genSinceDelivery = true;
-assert.equal(adapter.hasReacted(), true);
+messages = [msg('one', 'CALL:b')];
+assert.equal(adapter.hasReacted(), true, 'same identity with changed content');
+messages = [msg('two', 'plain text response')];
+assert.equal(adapter.hasReacted(), true, 'new identity with the same message count');
+messages = [msg('one', 'CALL:a'), msg('two', 'CALL:a')];
+assert.equal(adapter.hasReacted(), true, 'new message with identical content');
 
 console.log('✔ test_send: todo correcto');

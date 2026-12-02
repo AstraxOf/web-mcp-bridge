@@ -7,11 +7,8 @@
  *
  *  - Cuando ChatGPT responde con texto normal, su Markdown se come las barras invertidas
  *    (`C:\\Users` → `C:\Users`) y el JSON deja de ser válido: se repara antes de parsearlo.
- *  - Anti-repetición SIN memoria persistente: una llamada se ejecuta una sola vez mientras siga visible en la
- *    página; cuando desaparece (otro chat, regenerar…) se olvida. Nada se guarda entre recargas, así que nunca
- *    bloquea una tarea nueva con un «ya se ejecutó».
- *  - Historial: si no ha habido actividad reciente (envío tuyo o generación en vivo), lo que hay en la página es
- *    antiguo y nunca se ejecuta, tarde lo que tarde en cargar.
+ *  - Identifica las llamadas por mensaje y solo procesa la última respuesta del asistente.
+ *  - El historial se memoriza sin ejecutarlo; los repintados no vuelven a disparar llamadas.
  *
  * Si OpenAI cambia su interfaz, normalmente solo hay que añadir un selector a la lista correspondiente.
  */
@@ -19,13 +16,11 @@
   'use strict';
   const WMB = globalThis.WMB;
 
-  const USER_SEL = '[data-message-author-role="user"], [data-turn="user"]';
-  const CACHE_MS = 300;
+  const USER_SEL = '[data-message-author-role="user"], [data-turn="user"], [data-content-search-unit-key$=":user"]';
   const STABLE_MS = 1200;     // el bloque debe quedar sin cambios este tiempo
   const STUCK_MS = 2500;      // «generando» pegado: se da por terminado tras este tiempo estable
   const POLL_MS = 700;
   const ACTIVE_MS = 180_000;  // una llamada solo es «nueva» si hubo actividad hace menos de esto
-  const FORGET_MS = 8000;     // una llamada ejecutada se olvida cuando lleva este tiempo sin estar en la página
 
   const BLOCK_TAGS = new Set(['P', 'DIV', 'LI', 'UL', 'OL', 'PRE', 'TR', 'BLOCKQUOTE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'SECTION', 'ARTICLE']);
   const SKIP_TAGS = new Set(['BUTTON', 'SVG', 'STYLE', 'SCRIPT', 'NOSCRIPT']);
@@ -155,7 +150,6 @@
   const inDocumentOrder = (a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
 
   class ChatGPTAdapter extends WMB.BaseAdapter {
-    #cache = null;
 
     constructor() {
       super({
@@ -178,6 +172,7 @@
           ],
           // Se usan TODOS los que devuelvan elementos (no solo el primero).
           assistantMessages: [
+            '[data-chatgpt-assistant-response]',
             '[data-message-author-role="assistant"]',
             'article[data-turn="assistant"]',
             '[data-turn="assistant"]',
@@ -200,15 +195,18 @@
       return hostname === 'chatgpt.com' || hostname.endsWith('.chatgpt.com') || hostname === 'chat.openai.com';
     }
 
+    getMessageKey(element, index) {
+      return element.getAttribute('data-chatgpt-search-unit-key')
+        || element.getAttribute('data-content-search-unit-key')
+        || super.getMessageKey(element, index);
+    }
+
     /**
      * Mensajes del asistente en orden de documento, sin anidados (se queda el contenedor más externo),
      * con el texto reconstruido y reparado. Incluye los bloques/textos con `mcp_call` que queden fuera de
      * los contenedores conocidos.
      */
     getAssistantMessages() {
-      const now = Date.now();
-      if (this.#cache && now - this.#cache.time < CACHE_MS) return this.#cache.list;
-
       const containers = new Set();
       for (const selector of this.selectors.assistantMessages) {
         try { document.querySelectorAll(selector).forEach((el) => containers.add(el)); } catch { /* selector inválido */ }
@@ -221,7 +219,6 @@
         .filter((el) => !all.some((other) => other !== el && other.contains(el)))
         .sort(inDocumentOrder)
         .map(wrap);
-      this.#cache = { time: now, list };
       return list;
     }
 
@@ -234,8 +231,8 @@
       let alive = true;
       let scheduled = false;
       let lastDone = '';
-      const done = new Map();       // id de llamada ya tratada → {absentSince}
-      const seen = new WeakMap();   // elemento → {text, since}
+      const done = new Map();       // IDs de llamadas ya tratadas en esta conversación
+      const seen = new Map();      // message identity → {text, since}
       const say = (message) => { try { this.debug?.('ok', `ChatGPT · ${message}`); } catch { /* sin panel */ } };
       const convOf = () => (location.pathname.match(/\/c\/([^/?#]+)/) || [])[1] || null;
       let conv = convOf();
@@ -247,70 +244,43 @@
         // (/ → /c/<id>) NO cuenta como cambio.
         const nowConv = convOf();
         if (nowConv !== conv) {
-          if (conv !== null) { done.clear(); this.lastActivity = 0; lastDone = ''; }
+          if (conv !== null && !conv.startsWith('local-chatgpt')) { done.clear(); this.lastActivity = 0; lastDone = ''; }
           conv = nowConv;
         }
 
         const streaming = this.isStreaming();
         if (streaming) this.lastActivity = now;
-        if (streaming && this.lastDeliveryAt) this.genSinceDelivery = true;
+        if (this.lastDeliveryAt && this.hasReacted()) this.genSinceDelivery = true;
         const baseline = now - this.lastActivity >= ACTIVE_MS;
 
-        const tally = new Map();
-        const present = new Set();
-        const blocks = this.#callElements().sort(inDocumentOrder);
-        for (const el of blocks) {
-          const text = extractText(el);
-          let state = seen.get(el);
-          if (!state || state.text !== text) { state = { text, since: now }; seen.set(el, state); }
+        const messages = this.getAssistantMessages();
+        let last = messages.length - 1;
+        while (last >= 0 && !(messages[last].textContent || '').trim()) last -= 1;
+        for (let i = 0; i < messages.length; i += 1) {
+          const element = messages[i];
+          const text = element.textContent || '';
+          const key = this.getMessageKey(element, i);
+          let probe = seen.get(key);
+          if (!probe || probe.text !== text) {
+            probe = { text, since: now };
+            seen.set(key, probe);
+          }
           const calls = parseCalls(text);
-          if (!calls.length) continue;
-          const stableFor = now - state.since;
-          const ready = baseline || (stableFor >= STABLE_MS && (!streaming || stableFor >= STUCK_MS));
-
-          calls.forEach((call, n) => {
-            // ID = la llamada + cuántas idénticas hay antes en la página (no depende de URL ni de IDs de mensaje).
-            const hash = WMB.hash(JSON.stringify(call));
-            const occurrence = tally.get(hash) ?? 0;
-            tally.set(hash, occurrence + 1);
-            const id = `${hash}:${occurrence}`;
-            present.add(id);
-            if (!ready) return;
-            let fireId = id;
-            if (done.has(id)) {
-              // Llamada identica a una ya ejecutada: solo es una repeticion real (la IA espera respuesta otra vez) si contesto despues
-              // de recibir el resultado y este es su ultimo bloque; si no, es un repintado de la pagina.
-              if (baseline || streaming || n !== 0 || el !== blocks[blocks.length - 1] || !this.genSinceDelivery) return;
-              fireId = `${id}~r${this.deliveries}`;
-              if (done.has(fireId)) return;
-              present.add(fireId);
-            }
-            done.set(fireId, { absentSince: 0 });
-            // Protocolo: una llamada por mensaje → solo se ejecuta la primera. En línea base solo se memoriza.
-            if (!baseline && n === 0) { say(WMB.t?.('ad.cg.detected') ?? 'call detected, running…'); callback({ id: fireId, call, element: wrap(el) }); }
-          });
-        }
-
-        // Se olvidan las llamadas que ya no están en la página (así repetir una tarea nunca queda bloqueado).
-        for (const [id, entry] of done) {
-          if (present.has(id)) entry.absentSince = 0;
-          else if (!entry.absentSince) entry.absentSince = now;
-          else if (now - entry.absentSince >= FORGET_MS) done.delete(id);
-        }
-
-        // Respuesta terminada SIN llamada MCP.
-        if (!baseline && !streaming && onDone) {
-          const messages = this.getAssistantMessages();
-          let last = -1;
-          for (let i = messages.length - 1; i >= 0 && last < 0; i -= 1) if ((messages[i].textContent || '').trim()) last = i;
-          if (last >= 0) {
-            const text = messages[last].textContent;
-            const key = `${conv}:${messages.length}:${text.length}`;
-            const probe = seen.get(messages[last].__raw) ?? { text: '', since: now };
-            if (probe.text !== text) seen.set(messages[last].__raw, { text, since: now });
-            else if (now - probe.since >= STABLE_MS && key !== lastDone && !parseCalls(text).length) {
-              lastDone = key; onDone({ text, element: messages[last] });
-            }
+          const ready = baseline || (now - probe.since >= STABLE_MS && (!streaming || now - probe.since >= STUCK_MS));
+          if (!ready) continue;
+          for (let n = 0; n < calls.length; n += 1) {
+            const call = calls[n];
+            const id = `${key}#${n}:${WMB.hash(JSON.stringify(call))}`;
+            if (done.has(id)) continue;
+            // Old messages are only recorded; never run a block from an older response.
+            if (baseline || i !== last) { done.set(id, {}); continue; }
+            if (!this.isNewAssistantResponse(messages)) continue;
+            done.set(id, {});
+            if (n === 0) { say(WMB.t?.('ad.cg.detected') ?? 'call detected, running…'); callback({ id, call, element, responseIndex: i, responseText: text, extra: calls.length - 1 }); }
+          }
+          if (!baseline && i === last && !streaming && !calls.length && onDone && this.isNewAssistantResponse(messages)) {
+            const doneKey = `${key}:${WMB.hash(text)}`;
+            if (doneKey !== lastDone) { lastDone = doneKey; onDone({ text, element }); }
           }
         }
       };
