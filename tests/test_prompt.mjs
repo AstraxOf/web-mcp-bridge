@@ -39,7 +39,6 @@ assert.match(line, /mcp_call/);
 assert.match(WMB.reminderLine([{ server: 's' }], 'result'), /Continúa la tarea/);
 assert.ok(!line.includes('[WMB:'), 'no debe confundirse con el marcador de instrucciones');
 
-console.log('✔ test_prompt: todo correcto');
 
 // Documentación extensa: comandos al final y descripciones de parámetros independientes.
 const large = [{ server: 'browser', name: 'browser', description: `${'command click; '.repeat(40)}final command screenshot`, inputSchema: { type: 'object', properties: { command: { type: 'string', description: `${'Use the command safely. '.repeat(20)}final parameter instruction` } } } }];
@@ -66,3 +65,5 @@ WMB.configureDescriptions({ descriptionMode: 'custom', toolDescriptionLimit: -1,
 assert.equal(WMB.buildSystemPrompt(large), compact);
 WMB.configureDescriptions({ descriptionMode: 'invalid' });
 assert.equal(WMB.buildSystemPrompt(large), compact);
+
+console.log('✔ test_prompt: todo correcto');

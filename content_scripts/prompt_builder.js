@@ -22,7 +22,7 @@
     }
   };
   const limits = () => settings.descriptionMode === 'full' ? [0, 0]
-    : settings.descriptionMode === 'custom' ? [settings.toolDescriptionLimit, settings.parameterDescriptionLimit] : [400, 200];
+    : settings.descriptionMode === 'custom' ? [settings.toolDescriptionLimit, settings.parameterDescriptionLimit] : [defaults.toolDescriptionLimit, defaults.parameterDescriptionLimit];
 
   /** Tipo compacto de un JSON Schema: `string`, `"a"|"b"`, `number[]`, `{x: number, y?: number}`… */
   function typeOf(schema) {
@@ -104,6 +104,7 @@
     if (catalog) lines.push(...WMB.catalog.intro(tools, catalog));
 
     if (byServer.size === 0) lines.push(WMB.t('pr.noServers'));
+    let truncated = false;
     for (const [slug, { label, tools: serverTools }] of byServer) {
       if (catalog && !catalog.inline.has(slug)) continue; // los servidores grandes solo van por catálogo
       lines.push(`### \`${slug}\`${label && label !== slug ? ` (${label})` : ''}`);
@@ -111,13 +112,16 @@
         const schema = tool.inputSchema ?? {};
         const params = schema.type === 'object' || schema.properties ? signature(schema) : typeOf(schema);
         const description = WMB.clipDescription(tool.description, toolLimit);
+        if (description.endsWith(' [truncated]')) truncated = true;
         lines.push(`- ${tool.name}(${params})${description ? `: ${description}` : ''}`);
         for (const [key, prop] of Object.entries(schema.properties ?? {})) {
           const detail = WMB.clipDescription(prop?.description, parameterLimit);
+          if (detail.endsWith(' [truncated]')) truncated = true;
           if (detail) lines.push(`  · ${key}: ${detail}`);
         }
       }
     }
+    if (truncated && WMB.catalog) lines.push('', WMB.t('ct.truncatedHint'));
     return lines.join('\n');
   };
 })();

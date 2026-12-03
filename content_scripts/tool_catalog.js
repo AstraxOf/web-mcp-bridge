@@ -157,7 +157,7 @@
     const slice = g.tools.slice(from, from + limit);
     const lines = [WMB.t('ct.pageHead', { slug: g.slug, page, pages, from: from + 1, to: from + slice.length, total }), ...render(slice, false)];
     lines.push(page < pages ? WMB.t('ct.next', { next: next(g.slug, page + 1, limit) }) : WMB.t('ct.endServer'));
-    lines.push(WMB.t('ct.detailHint', { slug: g.slug }));
+    lines.push(WMB.t('ct.detailHint', { slug: g.slug }), WMB.t('ct.truncatedHint'));
     return { ok: true, text: lines.join('\n') };
   }
 
@@ -187,6 +187,7 @@
     const slice = scored.slice(from, from + limit).map((s) => s.t);
     const lines = [WMB.t('ct.searchHead', { query, where, total: scored.length, page, pages }), ...render(slice, withServer)];
     lines.push(page < pages ? WMB.t('ct.next', { next: next(scope.length === 1 ? scope[0].slug : null, page + 1, limit, { query }) }) : WMB.t('ct.endResults'));
+    lines.push(WMB.t('ct.truncatedHint'));
     return { ok: true, text: lines.join('\n') };
   }
 

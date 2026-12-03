@@ -114,8 +114,6 @@ assert.deepEqual(focus.prev, { tabId: 7, windowId: 70 });
 await call({ type: 'RESTORE_FOCUS', prev: focus.prev });
 assert.deepEqual(focusLog, [['tab', 3, true], ['win', 30, true], ['tab', 7, true], ['win', 70, true]]);
 
-console.log('✔ test_background: todo correcto');
-process.exit(0); // el keepalive del service worker mantiene vivo el proceso
 
 // Compatibilidad, persistencia y validación de los límites de descripción.
 await chrome.storage.local.set({ wmb_settings: { autoSend: false } });
@@ -140,3 +138,6 @@ descriptions = (await call({ type: 'GET_STATE' })).settings;
 assert.equal(descriptions.descriptionMode, 'compact');
 assert.equal(descriptions.toolDescriptionLimit, 400);
 assert.equal(descriptions.parameterDescriptionLimit, 200);
+
+console.log('✔ test_background: todo correcto');
+process.exit(0); // el keepalive del service worker mantiene vivo el proceso
