@@ -1,6 +1,26 @@
 {
   "notices": [
     {
+      "id": "2026-12-chatgpt-fix-en",
+      "title": "ChatGPT Fix Released",
+      "message": "Fixed duplicate execution and reaction detection issues in ChatGPT. Thanks to contributor Adiker for this great fix!",
+      "url": "https://github.com/AstraxOf/web-mcp-bridge/pull/4",
+      "level": "update",
+      "date": "2026-12-03",
+      "expires": "2027-03-03",
+      "maxVersion": "1.8.0"
+    },
+    {
+      "id": "2026-12-chatgpt-fix-es",
+      "title": "Corrección para ChatGPT",
+      "message": "Solucionado el problema de ejecución duplicada y detección de respuestas en ChatGPT. ¡Gracias al contribuidor Adiker por este gran aporte!",
+      "url": "https://github.com/AstraxOf/web-mcp-bridge/pull/4",
+      "level": "update",
+      "date": "2026-12-03",
+      "expires": "2027-03-03",
+      "maxVersion": "1.8.0"
+    },
+    {
       "id": "2026-11-new-adapters-en",
       "title": "New chats supported",
       "message": "Web MCP Bridge now works with Grok, Z.ai, Qwen and Kimi, besides ChatGPT, Gemini, Claude and DeepSeek.",
