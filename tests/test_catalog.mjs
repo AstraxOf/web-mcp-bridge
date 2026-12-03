@@ -136,3 +136,13 @@ WMB.catalog.configure({ catalogThreshold: 40, catalogPageSize: 999 });
 assert.equal(WMB.catalog.cfg.pageSize, 50);
 
 console.log('✔ test_catalog: todo correcto');
+
+// El detalle siempre devuelve la documentación completa, aunque las páginas sean compactas.
+const documented = [{ server: 'desktop', name: 'execute', description: `${'command '.repeat(300)}end tool`, inputSchema: { type: 'object', properties: { command: { type: 'string', description: `${'parameter '.repeat(100)}end parameter` } } } }];
+for (const descriptionMode of ['compact', 'full', 'custom']) {
+  WMB.configureDescriptions({ descriptionMode, toolDescriptionLimit: 1, parameterDescriptionLimit: 1 });
+  const detail = WMB.catalog.run({ server: 'desktop', tool: 'execute' }, documented);
+  assert.ok(detail.text.includes('end tool') && detail.text.includes('end parameter'));
+  assert.ok(!detail.text.includes('[truncated]'));
+}
+assert.ok(WMB.catalog.run({ server: 'desktop', page: 1 }, documented).text.includes('[truncated]'));

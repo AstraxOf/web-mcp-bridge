@@ -278,6 +278,8 @@ No se ejecuto nada: tu bloque mcp_call no se pudo leer. Motivo: secuencia de esc
 > [!NOTE]
 > Una ruta como `C:\new\test` es ambigua para cualquier JSON (`\n`, `\t`): por eso el prompt pide siempre rutas con `/`.
 
+En Ajustes → Límites, **Descripciones de herramientas** controla los textos del prompt: Compacto (por defecto) limita las herramientas a 400 caracteres y los parámetros a 200; Completo envía los textos enteros; Personalizado permite fijar ambos límites (0 significa sin límite). Los textos recortados se marcan. Las descripciones completas pueden aumentar el tamaño del prompt y el consumo de tokens. Las páginas del catálogo siguen siendo compactas, pero la consulta de una herramienta concreta devuelve sus descripciones completas.
+
 ### Catálogo paginado (muchas herramientas)
 
 Con varios MCP grandes a la vez (p. ej. 329 herramientas) el prompt completo pesaba más de 100 000 caracteres y bloqueaba el navegador («la página no responde», sobre todo en Gemini). Ahora, si hay **más de 40 herramientas activas**, el prompt (~2 000 caracteres) solo lista los **servidores conectados** con su número de herramientas y páginas, y la IA las consulta con una herramienta **local** del puente (no pasa por ningún MCP, no pide permiso y es solo lectura):

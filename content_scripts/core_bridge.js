@@ -113,6 +113,7 @@
     WMB.i18n?.setLang(state.settings.language); // idioma elegido: también cambia lo que recibe la IA
     state.servers = snapshot.servers.filter((s) => s.enabled && s.url);
     WMB.catalog?.configure(state.settings);
+    WMB.configureDescriptions(state.settings);
     if (!active.unchanged) { // v1.7.2: si nada cambió, el service worker no reenvía cientos de herramientas (ahorra copiar MB cada 10 s)
       state.tools = active.tools ?? [];
       state.toolsSig = active.sig ?? null;

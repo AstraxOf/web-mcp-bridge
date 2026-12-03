@@ -30,10 +30,7 @@
   };
 
   const slugKey = (v) => String(v ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
-  const clip = (text, max) => {
-    const t = String(text ?? '').replace(/\s+/g, ' ').trim();
-    return t.length > max ? `${t.slice(0, Math.max(1, max - 1))}…` : t;
-  };
+  const clip = (text, max) => WMB.clipDescription(text, max);
   const int = (v) => { const n = Math.floor(Number(v)); return Number.isFinite(n) ? n : 0; };
   const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
   const arg = (o, ...keys) => {
@@ -206,10 +203,10 @@
     for (const t of found) {
       const schema = t.inputSchema ?? {};
       out.push(`### \`${t.server}\` › ${t.name}`, `${WMB.t('ct.signature')}: ${t.name}(${paramsOf(t)})`);
-      const description = clip(t.description, 1500);
+      const description = clip(t.description, 0);
       if (description) out.push(`${WMB.t('ct.description')}: ${description}`);
       for (const [key, prop] of Object.entries(schema.properties ?? {})) {
-        const d = clip(prop?.description, 300);
+        const d = clip(prop?.description, 0);
         if (d) out.push(`  · ${key}: ${d}`);
       }
     }

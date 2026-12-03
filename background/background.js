@@ -37,6 +37,10 @@ async function loadState() {
   delete settings.checkUpdates; // v1.4: las actualizaciones automaticas ya no existen
   settings.language = globalThis.WMB.i18n.setLang(settings.language); // v1.8: el idioma elegido manda en todos los mensajes
   if (!['dark', 'light'].includes(settings.theme)) settings.theme = 'dark';
+  if (!['compact', 'full', 'custom'].includes(settings.descriptionMode)) settings.descriptionMode = 'compact';
+  for (const key of ['toolDescriptionLimit', 'parameterDescriptionLimit']) {
+    if (!Number.isSafeInteger(settings[key]) || settings[key] < 0) settings[key] = DEFAULT_SETTINGS[key];
+  }
   // Migración desde 1.0: «ejecutar sin preguntar» (autoExecute) pasa a ser el permiso «allow».
   if (!PERMISSIONS.includes(stored.defaultPermission)) settings.defaultPermission = stored.autoExecute ? 'allow' : 'ask';
   const servers = (data[KEYS.servers] ?? []).filter((s) => s.url).map((s) => ({ // sin dirección = marcador de la 1.1: se descarta
@@ -410,6 +414,10 @@ const mutations = {
   UPDATE_SETTINGS: ({ settings: patch }) => mutate(async (_servers, settings) => {
     const clean = { ...patch };
     if ('language' in clean) clean.language = ['en', 'es'].includes(clean.language) ? clean.language : 'en'; // v1.8
+    if ('descriptionMode' in clean && !['compact', 'full', 'custom'].includes(clean.descriptionMode)) throw new Error('Invalid description mode');
+    for (const key of ['toolDescriptionLimit', 'parameterDescriptionLimit']) {
+      if (key in clean && (!Number.isSafeInteger(clean[key]) || clean[key] < 0)) throw new Error('Invalid description limit');
+    }
     if ('theme' in clean) clean.theme = clean.theme === 'light' ? 'light' : 'dark';
     if ('responseDelayMs' in clean) { // v1.7.0: tiempo de respuesta configurable (0 – 60 s)
       clean.responseDelayMs = Math.min(RESPONSE_DELAY_MAX_MS, Math.max(0, Math.round(Number(clean.responseDelayMs)) || 0));

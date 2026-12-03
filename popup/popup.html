@@ -194,6 +194,25 @@
       <h2 class="grp" data-i18n="p.set.g.limits">limits</h2>
       <div class="card group">
         <label class="setting column">
+          <strong data-i18n="p.set.descriptions">Tool descriptions</strong>
+          <small data-i18n="p.set.descriptionsD"></small>
+          <select id="set-descriptionMode">
+            <option value="compact" data-i18n="p.set.descCompact">Compact</option>
+            <option value="full" data-i18n="p.set.descFull">Full</option>
+            <option value="custom" data-i18n="p.set.descCustom">Custom</option>
+          </select>
+        </label>
+        <label class="setting column" id="row-toolDescriptionLimit" hidden>
+          <strong data-i18n="p.set.toolLimit">Tool description limit</strong>
+          <small data-i18n="p.set.descLimitD"></small>
+          <input type="number" id="set-toolDescriptionLimit" min="0" max="9007199254740991" step="1" required>
+        </label>
+        <label class="setting column" id="row-parameterDescriptionLimit" hidden>
+          <strong data-i18n="p.set.parameterLimit">Parameter description limit</strong>
+          <small data-i18n="p.set.descLimitD"></small>
+          <input type="number" id="set-parameterDescriptionLimit" min="0" max="9007199254740991" step="1" required>
+        </label>
+        <label class="setting column">
           <strong data-i18n="p.set.reinject">Resend full instructions every N messages</strong>
           <small data-i18n="p.set.reinjectD"></small>
           <input type="number" id="set-reinjectEvery" min="0" max="100" step="1">
