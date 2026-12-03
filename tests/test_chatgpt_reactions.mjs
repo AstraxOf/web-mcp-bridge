@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict';
+
+let now = 1_000_000;
+Date.now = () => now;
+globalThis.location = { pathname: '/c/test', href: 'https://chatgpt.com/c/test', hostname: 'chatgpt.com' };
+globalThis.sessionStorage = { getItem: () => null, setItem() {} };
+globalThis.Node = { TEXT_NODE: 3, ELEMENT_NODE: 1, DOCUMENT_POSITION_FOLLOWING: 4 };
+globalThis.NodeFilter = { SHOW_TEXT: 4 };
+globalThis.window = { addEventListener() {}, removeEventListener() {} };
+globalThis.MutationObserver = class { observe() {} disconnect() {} };
+let messages = [];
+const message = (id, text) => ({
+  nodeType: 1, tagName: 'DIV', classList: { contains: () => false },
+  childNodes: [{ nodeType: 3, nodeValue: text }], textContent: text,
+  closest(selector) { return selector.includes('data-message-id') ? this : null; },
+  getAttribute(name) { return name === 'data-chatgpt-search-unit-key' ? id : null; },
+  querySelector() { return null; }, contains(other) { return other === this; },
+  compareDocumentPosition(other) { return messages.indexOf(this) < messages.indexOf(other) ? 4 : 2; },
+});
+globalThis.document = {
+  body: {}, hidden: false, addEventListener() {}, removeEventListener() {},
+  querySelectorAll(selector) { return selector === '[data-chatgpt-assistant-response]' ? messages : []; },
+  createTreeWalker() { return { nextNode: () => null }; },
+};
+const hash = (s) => String(s);
+globalThis.WMB = {
+  hash, sleep: () => new Promise(() => {}), extensionAlive: () => true,
+  exists: () => false, allMatches: () => messages,
+  extractMcpCalls(text) { const m = /mcp_call:(\w+)/.exec(text); return m ? [{ name: m[1] }] : []; },
+};
+await import('../content_scripts/adapters/base_adapter.js');
+await import('../content_scripts/adapters/chatgpt.js');
+const adapter = WMB.findAdapter('chatgpt.com');
+const fired = [], completed = [];
+messages = [message('old', 'mcp_call:old'), message('final', 'Plain text final response')];
+const stop = adapter.observeResponses((d) => fired.push(d.call.name), { onDone: ({ text }) => completed.push(text.trim()) });
+adapter.rescan();
+adapter.markActivity();
+adapter.rescan();
+now += 1500; adapter.rescan();
+assert.deepEqual(fired, [], 'historical call is never executed after a newer response');
+messages = messages.map((m) => message(m.getAttribute('data-chatgpt-search-unit-key'), m.textContent));
+adapter.rescan(); now += 1500; adapter.rescan();
+assert.deepEqual(fired, [], 'rerender does not revive historical calls');
+messages.push(message('new', 'A fast plain text answer'));
+adapter.rescan(); now += 1500; adapter.rescan();
+assert.deepEqual(completed, ['A fast plain text answer']);
+assert.equal(adapter.isNewAssistantResponse(), true);
+adapter.markActivity();
+messages.push(message('call', 'mcp_call:new'));
+adapter.rescan(); now += 1500; adapter.rescan();
+assert.deepEqual(fired, ['new']);
+const detected = { element: adapter.getAssistantMessages().at(-1), responseIndex: 3, responseText: adapter.getAssistantMessages().at(-1).textContent };
+assert.equal(adapter.isCurrentResponse(detected), true);
+messages.push(message('later', 'A later plain text response'));
+assert.equal(adapter.isCurrentResponse(detected), false, 'queued historical calls become obsolete');
+messages.pop();
+messages = messages.map((m) => message(m.getAttribute('data-chatgpt-search-unit-key'), m.textContent));
+now += 9000; adapter.rescan(); now += 1500; adapter.rescan();
+assert.deepEqual(fired, ['new'], 'rerender never re-executes a completed call');
+adapter.markActivity();
+messages.push(message('repeat', 'mcp_call:new'));
+adapter.rescan(); now += 1500; adapter.rescan();
+assert.deepEqual(fired, ['new', 'new'], 'a new message can request an identical call');
+stop();
+// ChatGPT may assign a temporary local conversation URL before its permanent ID.
+location.pathname = '/';
+location.href = 'https://chatgpt.com/';
+messages = [];
+const fresh = WMB.findAdapter('chatgpt.com');
+const transitionCalls = [];
+const stopTransition = fresh.observeResponses((d) => transitionCalls.push(d.call.name));
+fresh.markActivity();
+location.pathname = '/c/local-chatgpt%3Atemporary';
+fresh.rescan();
+location.pathname = '/c/permanent';
+messages = [message('transition-call', 'mcp_call:transition')];
+fresh.rescan(); now += 1500; fresh.rescan();
+assert.deepEqual(transitionCalls, ['transition'], 'temporary-to-permanent URL must not mark a new response as history');
+stopTransition();
+console.log('✔ test_chatgpt_reactions: all passed');

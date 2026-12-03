@@ -232,7 +232,7 @@
     badStreak = 0;
     const { call } = detected;
     if (!state.settings.bridgeEnabled) return; // bridge apagado: se ignoran las llamadas
-    const obsolete = () => detected.seq !== undefined && detected.seq !== callSeq;
+    const obsolete = () => (detected.seq !== undefined && detected.seq !== callSeq) || !adapter.isCurrentResponse(detected);
     if (obsolete()) { widget.log('err', WMB.t('cb.log.obsolete', { name: call.name })); return; }
     if (WMB.catalog?.isMeta(call, state.tools, state.servers)) return handleMeta(detected); // v1.7.2: catálogo paginado (local)
     const { srv, tool } = await resolveCall(call);
@@ -279,10 +279,11 @@
         result = { status: 'rejected', text: WMB.t('cb.res.rejected') };
         widget.log('err', WMB.t('cb.log.rejected', { srv: srv.slug, name: call.name }));
       } else {
+        if (obsolete()) return;
         widget.log('ok', WMB.t('cb.log.running', { srv: srv.slug, name: call.name }));
         let response;
         try {
-          response = await callWithRetry(srv, call, WMB.t('cb.res.slow'));
+          response = await callTool(srv, call, WMB.t('cb.res.slow'));
         } catch (err) {
           response = { ok: false, error: err.message };
         }
@@ -295,80 +296,31 @@
       recentCalls.set(repeatKey, { count: repeats + 1, at: Date.now(), result });
       if (repeats > 0) result.note = WMB.t('cb.note.repeat', { n: repeats + 1 });
     }
-    if (detected.rerun) result.note = WMB.t('cb.note.rerun');
     if (detected.extra > 0) result.note = WMB.t('cb.note.extra', { n: detected.extra });
     if (obsolete()) { widget.log('err', WMB.t('cb.log.dropResult', { name: call.name })); return; }
-    const delivered = await guarded(deliver(srv, call, result), DELIVER_TIMEOUT_MS, WMB.t('cb.res.deliverTimeout'));
-    await superviseDelivery({ detected, message: delivered.message, sentOk: delivered.ok });
+    await guarded(deliver(srv, call, result), DELIVER_TIMEOUT_MS, WMB.t('cb.res.deliverTimeout'));
   }
 
   /**
    * v1.7.2 · `wmb.list_tools`: la IA consulta el catálogo de herramientas por páginas (50 por página), por búsqueda o por detalle.
-   * Se resuelve aquí, sin pasar por ningún MCP y sin pedir permiso (solo lectura). Se entrega y se vigila igual que cualquier resultado.
+   * Se resuelve aquí, sin pasar por ningún MCP y sin pedir permiso (solo lectura). Se entrega como cualquier resultado.
    */
   async function handleMeta(detected) {
     const { call } = detected;
-    const obsolete = () => detected.seq !== undefined && detected.seq !== callSeq;
+    const obsolete = () => (detected.seq !== undefined && detected.seq !== callSeq) || !adapter.isCurrentResponse(detected);
     const a = call.arguments ?? {};
     const out = WMB.catalog.run(a, state.tools);
     widget.log('ok', `${WMB.t('cb.log.catalog')}${a.server ? ` › ${a.server}` : ''}${a.page ? WMB.t('cb.log.catalogPage', { page: a.page }) : ''}${a.query ? ` · «${a.query}»` : ''}${a.tool ? ` · ${a.tool}` : ''}`);
     const result = { status: out.ok ? 'ok' : 'error', text: out.text };
-    if (detected.rerun) result.note = WMB.t('cb.note.rerun');
     if (detected.extra > 0) result.note = WMB.t('cb.note.extra', { n: detected.extra });
     if (obsolete()) { widget.log('err', WMB.t('cb.log.dropCatalog')); return; }
-    const delivered = await guarded(deliver({ slug: WMB.catalog.SERVER }, call, result), DELIVER_TIMEOUT_MS, WMB.t('cb.res.deliverTimeout'));
-    await superviseDelivery({ detected, message: delivered.message, sentOk: delivered.ok });
+    await guarded(deliver({ slug: WMB.catalog.SERVER }, call, result), DELIVER_TIMEOUT_MS, WMB.t('cb.res.deliverTimeout'));
   }
 
-  // ------------- v1.7.0 · Vigilancia de la entrega: 3 verificaciones y, si hace falta, volver a ejecutar el JSON -------------
-  // El envío ya se intenta 3 veces solo (adapter.sendToolResult). Aquí se comprueba que la IA REACCIONÓ al resultado:
-  //   · si contestó (aunque sea sin JSON) el trabajo terminó: no se toca nada;
-  //   · si tras 3 verificaciones sigue en silencio, se vuelve a ejecutar el JSON que dejó la IA y se entrega el resultado nuevo.
-  const REACT_WAIT_MS = 20_000;
-  const VERIFY_ROUNDS = 3;
-  const MAX_RERUNS = 2;
-  let epoch = 0; // sube cuando el usuario envía algo o llega otra llamada: la vigilancia anterior se cancela sola
-
-  async function waitForReaction(ms, mine) {
-    const end = Date.now() + ms;
-    while (Date.now() < end) {
-      if (mine !== epoch || !state.settings.bridgeEnabled) return 'cancelled';
-      if (adapter.hasReacted()) return 'replied';
-      await WMB.sleep(1000);
-    }
-    if (mine !== epoch) return 'cancelled';
-    return adapter.hasReacted() ? 'replied' : 'timeout';
-  }
-
-  async function superviseDelivery({ detected, message, sentOk }) {
-    if (!state.settings.autoSend || !message) return;
-    const mine = ++epoch;
-    let sent = sentOk;
-    for (let round = 1; round <= VERIFY_ROUNDS; round += 1) {
-      if (sent) {
-        if ((await waitForReaction(REACT_WAIT_MS, mine)) !== 'timeout') return;
-        widget.log('err', WMB.t('cb.log.noReact', { r: round, max: VERIFY_ROUNDS }));
-      } else {
-        widget.log('err', WMB.t('cb.log.notOut', { r: round, max: VERIFY_ROUNDS }));
-      }
-      if (mine !== epoch) return;
-      sent = (await adapter.sendToolResult(message, { autoSend: true, settleMs: 0 })).ok;
-    }
-    if (sent && (await waitForReaction(REACT_WAIT_MS, mine)) !== 'timeout') return;
-    if (mine !== epoch || !state.settings.bridgeEnabled) return;
-    const reruns = detected.reruns ?? 0;
-    if (reruns >= MAX_RERUNS) {
-      widget.log('err', WMB.t('cb.log.stillSilent'));
-      return;
-    }
-    widget.log('err', WMB.t('cb.log.rerun', { max: VERIFY_ROUNDS, n: reruns + 1, total: MAX_RERUNS }));
-    queue = queue.then(() => processCall({ ...detected, rerun: true, reruns: reruns + 1, extra: 0 }));
-  }
   // ------------- Formato invalido y reconexion (v1.3.0) -------------
 
   let badStreak = 0;
   const MAX_BAD_STREAK = 3;
-  const CONN_ERR = /no est.{1,2} conectado|desconectado|not connected|disconnected/i;
 
   /** La IA envio un mcp_call ilegible: se le devuelve el motivo exacto para que lo corrija (maximo 3 avisos seguidos). */
   async function handleMalformed({ text }) {
@@ -392,27 +344,9 @@
     if (!sent.ok) widget.log('err', sent.error);
   }
 
-  async function waitConnected(srv, timeoutMs) {
-    const end = Date.now() + timeoutMs;
-    while (Date.now() < end) {
-      const snap = await send({ type: 'GET_STATE' });
-      if (snap?.servers?.find((s) => s.id === srv.id)?.status === 'connected') return true;
-      await WMB.sleep(2000);
-    }
-    return false;
-  }
-
-  /** Ejecuta la herramienta; si el servidor estaba caido ANTES de enviar, espera la reconexion y reintenta (sin duplicar nada). */
-  async function callWithRetry(srv, call, timeoutMessage) {
-    let response;
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      response = await guarded(send({ type: 'CALL_TOOL', server: srv.slug, name: call.name, arguments: call.arguments }), TOOL_TIMEOUT_MS, timeoutMessage);
-      if (response?.ok || !CONN_ERR.test(response?.error ?? '') || attempt === 2) break;
-      widget.log('err', WMB.t('cb.log.reconnect', { slug: srv.slug, n: attempt + 1 }));
-      await send({ type: 'RECONNECT', id: srv.id });
-      await waitConnected(srv, 40_000);
-    }
-    return response;
+  /** A failed or timed-out request may have reached the server; do not execute it again. */
+  async function callTool(srv, call, timeoutMessage) {
+    return guarded(send({ type: 'CALL_TOOL', server: srv.slug, name: call.name, arguments: call.arguments }), TOOL_TIMEOUT_MS, timeoutMessage);
   }
 
   /** Nunca deja que un fallo o una llamada atascada bloquee las siguientes. */
@@ -440,7 +374,6 @@
   function interceptSend(event) {
     if (!event.isTrusted || injecting) return;
     adapter.markActivity();
-    epoch += 1; // el usuario envía algo: se cancela cualquier vigilancia de entrega anterior
     callSeq += 1; // v1.7.1: lo que esperaba en la cola ya es viejo
     recentCalls.clear(); // mensaje nuevo del usuario: se reinicia el conteo de repeticiones // el usuario envía algo: la respuesta que llegue es NUEVA (no historial)
     const { bridgeEnabled, autoInject, reminder, reinjectEvery } = state.settings;
@@ -512,7 +445,6 @@
     adapter.observeResponses(
       (detected) => {
         // Se procesan en serie para no mezclar resultados.
-        epoch += 1; // llegó una llamada nueva de la IA: la vigilancia anterior ya no hace falta
         detected.seq = ++callSeq; // v1.7.1
         queue = queue.then(() => processCall(detected));
       },
