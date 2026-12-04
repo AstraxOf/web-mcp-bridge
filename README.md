@@ -145,6 +145,16 @@ Your servers are defined in **`server/servers.json`** (created automatically on 
 - To disable one without deleting it: add `"disabled": true`.
 - In paths use `/` (`C:/Users/...`) instead of `\`.
 
+## 🔄 Automatic updates (v1.8.1+)
+
+Chrome doesn't update unpacked extensions by itself, so Web MCP Bridge does it for you: every 30 minutes it checks the [latest release](https://github.com/AstraxOf/web-mcp-bridge/releases/latest) and, if there is a newer one, asks the launcher to install it and reloads itself.
+
+- It installs on its own when **Update automatically** is on, the launcher is running and no MCP call is in progress. Otherwise it warns you once and the popup offers **Update now**.
+- Press **Check for updates** in the popup whenever you want to look for one right away.
+- Safe by design: the launcher validates the whole zip before touching anything, keeps a copy of what it replaces in `.update_backup/` and restores it if something fails. It never touches your `server/servers.json`, your logs or `.git`.
+- A folder that is a git clone is left alone: update that one with `git pull`.
+- **The first time**, update by hand to 1.8.1 (download the zip from [Releases](https://github.com/AstraxOf/web-mcp-bridge/releases) and restart the launcher). From then on, new versions arrive by themselves.
+
 ## 🩺 Something not working?
 
 | Symptom | Fix |

@@ -1,6 +1,26 @@
 {
   "notices": [
     {
+      "id": "2026-12-v1.8.1-en",
+      "title": "Web MCP Bridge 1.8.1",
+      "message": "New: automatic updates (update by hand to 1.8.1 this one time; later versions install themselves). Fixed in Gemini: new send button, hidden stop button and waiting for attachments to finish uploading. New: configurable MCP tool description limits (PR #5, thanks Adiker).",
+      "url": "https://github.com/AstraxOf/web-mcp-bridge/releases/tag/v1.8.1",
+      "level": "update",
+      "date": "2026-12-04",
+      "expires": "2027-03-04",
+      "maxVersion": "1.8.0"
+    },
+    {
+      "id": "2026-12-v1.8.1-es",
+      "title": "Web MCP Bridge 1.8.1",
+      "message": "Nuevo: actualizaciones automáticas (actualiza a mano a la 1.8.1 esta vez; las siguientes versiones se instalan solas). Corregido en Gemini: nuevo botón de enviar, botón de detener oculto y espera a que termine de subirse un adjunto. Nuevo: límites configurables de la descripción de las herramientas MCP (PR #5, gracias Adiker).",
+      "url": "https://github.com/AstraxOf/web-mcp-bridge/releases/tag/v1.8.1",
+      "level": "update",
+      "date": "2026-12-04",
+      "expires": "2027-03-04",
+      "maxVersion": "1.8.0"
+    },
+    {
       "id": "2026-12-chatgpt-fix-en",
       "title": "ChatGPT Fix Released",
       "message": "Fixed duplicate execution and reaction detection issues in ChatGPT. Thanks to contributor Adiker for this great fix!",

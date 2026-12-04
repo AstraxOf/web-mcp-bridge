@@ -144,6 +144,16 @@ Tus servidores se definen en **`server/servers.json`** (se crea solo en la insta
 - Para desactivar uno sin borrarlo: añade `"disabled": true`.
 - En las rutas usa `/` (`C:/Users/...`) en lugar de `\`.
 
+## 🔄 Actualizaciones automáticas (v1.8.1+)
+
+Chrome no actualiza solo las extensiones sin empaquetar, así que Web MCP Bridge lo hace por ti: cada 30 minutos consulta la [última release](https://github.com/AstraxOf/web-mcp-bridge/releases/latest) y, si hay una más nueva, le pide al lanzador que la instale y se recarga sola.
+
+- Se instala sola si **Actualizar automáticamente** está activo, el lanzador está encendido y no hay una llamada MCP en curso. Si no, te avisa una vez y el popup ofrece **Actualizar ahora**.
+- Pulsa **Buscar actualizaciones** en el popup cuando quieras comprobarlo al momento.
+- Segura por diseño: el lanzador valida el zip entero antes de tocar nada, guarda una copia de lo que sustituye en `.update_backup/` y la restaura si algo falla. Nunca toca tu `server/servers.json`, tus logs ni `.git`.
+- Una carpeta que es un clon de git no se toca: esa se actualiza con `git pull`.
+- **La primera vez**, actualiza a mano a la 1.8.1 (descarga el zip desde [Releases](https://github.com/AstraxOf/web-mcp-bridge/releases) y reinicia el lanzador). Desde entonces, las versiones nuevas llegan solas.
+
 ## 🩺 ¿Algo no funciona?
 
 | Síntoma | Solución |
