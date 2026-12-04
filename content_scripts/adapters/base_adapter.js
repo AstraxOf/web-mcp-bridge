@@ -423,13 +423,15 @@
       this.rescan();
     }
 
+    /** Pulsa el botón de enviar. Las plataformas con botones especiales (p. ej. Gemini) pueden sobrescribirlo. */
+    async activateSend(button) { button.click(); }
     /** Pulsa el botón de enviar (cuando se habilita) o simula Enter. */
     async submit(timeout = 4000) {
       const button = await WMB.waitFor(() => {
         const b = this.getSendButton();
         return b && !b.disabled && b.getAttribute('aria-disabled') !== 'true' ? b : null;
       }, { timeout, interval: 120 });
-      if (button) { button.click(); return true; }
+      if (button) { await this.activateSend(button); return true; }
 
       const composer = this.getComposer();
       if (!composer) return false;
