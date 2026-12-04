@@ -491,6 +491,11 @@ function renderSettings(state) {
   $('#master-label').textContent = t(settings.bridgeEnabled ? 'common.on' : 'common.off');
   $('#main').classList.toggle('off', !settings.bridgeEnabled);
   if (document.activeElement?.id !== 'set-maxResultChars') $('#set-maxResultChars').value = settings.maxResultChars;
+  if (document.activeElement?.id !== 'set-descriptionMode') $('#set-descriptionMode').value = settings.descriptionMode ?? 'compact';
+  for (const key of ['toolDescriptionLimit', 'parameterDescriptionLimit']) {
+    $(`#row-${key}`).hidden = settings.descriptionMode !== 'custom';
+    if (document.activeElement?.id !== `set-${key}`) $(`#set-${key}`).value = settings[key];
+  }
   $('#set-autoInject').checked = settings.autoInject;
   $('#set-autoSend').checked = settings.autoSend;
   $('#set-reminder').checked = settings.reminder;
@@ -539,6 +544,17 @@ $('#theme-btn').addEventListener('click', guard(() => chooseTheme(latest?.settin
 $('#set-language').addEventListener('change', guard((e) => chooseLanguage(e.target.value)));
 $('#set-theme').addEventListener('change', guard((e) => chooseTheme(e.target.value)));
 
+$('#set-descriptionMode').addEventListener('change', guard((e) => api('UPDATE_SETTINGS', { settings: { descriptionMode: e.target.value } })));
+for (const key of ['toolDescriptionLimit', 'parameterDescriptionLimit']) {
+  $(`#set-${key}`).addEventListener('change', guard((e) => {
+    const value = e.target.valueAsNumber;
+    if (!e.target.validity.valid || !Number.isSafeInteger(value) || value < 0) {
+      e.target.value = latest.settings[key];
+      return;
+    }
+    return api('UPDATE_SETTINGS', { settings: { [key]: value } });
+  }));
+}
 for (const key of ['autoInject', 'autoSend', 'reminder', 'focusFallback', 'autoDiscover', 'autoEnableDiscovered', 'showNotices']) {
   $(`#set-${key}`).addEventListener('change', guard((e) => api('UPDATE_SETTINGS', { settings: { [key]: e.target.checked } })));
 }

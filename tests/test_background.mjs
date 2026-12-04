@@ -114,5 +114,30 @@ assert.deepEqual(focus.prev, { tabId: 7, windowId: 70 });
 await call({ type: 'RESTORE_FOCUS', prev: focus.prev });
 assert.deepEqual(focusLog, [['tab', 3, true], ['win', 30, true], ['tab', 7, true], ['win', 70, true]]);
 
+
+// Compatibilidad, persistencia y validación de los límites de descripción.
+await chrome.storage.local.set({ wmb_settings: { autoSend: false } });
+let descriptions = (await call({ type: 'GET_STATE' })).settings;
+assert.equal(descriptions.descriptionMode, 'compact');
+assert.equal(descriptions.toolDescriptionLimit, 400);
+assert.equal(descriptions.parameterDescriptionLimit, 200);
+assert.equal((await call({ type: 'UPDATE_SETTINGS', settings: { descriptionMode: 'custom', toolDescriptionLimit: 0, parameterDescriptionLimit: 1 } })).ok, true);
+descriptions = (await call({ type: 'GET_STATE' })).settings;
+assert.equal(descriptions.descriptionMode, 'custom');
+assert.equal(descriptions.toolDescriptionLimit, 0);
+assert.equal(descriptions.parameterDescriptionLimit, 1);
+for (const value of [-1, 1.5, '5', null, Number.MAX_SAFE_INTEGER + 1]) {
+  assert.equal((await call({ type: 'UPDATE_SETTINGS', settings: { toolDescriptionLimit: value } })).ok, false);
+}
+assert.equal((await call({ type: 'UPDATE_SETTINGS', settings: { descriptionMode: 'invalid' } })).ok, false);
+assert.equal((await call({ type: 'GET_STATE' })).settings.toolDescriptionLimit, 0);
+assert.equal((await call({ type: 'UPDATE_SETTINGS', settings: { descriptionMode: 'full' } })).ok, true);
+assert.equal((await call({ type: 'GET_STATE' })).settings.descriptionMode, 'full');
+await chrome.storage.local.set({ wmb_settings: { descriptionMode: 'bad', toolDescriptionLimit: -1, parameterDescriptionLimit: 1.5 } });
+descriptions = (await call({ type: 'GET_STATE' })).settings;
+assert.equal(descriptions.descriptionMode, 'compact');
+assert.equal(descriptions.toolDescriptionLimit, 400);
+assert.equal(descriptions.parameterDescriptionLimit, 200);
+
 console.log('✔ test_background: todo correcto');
 process.exit(0); // el keepalive del service worker mantiene vivo el proceso

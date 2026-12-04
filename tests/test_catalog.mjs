@@ -135,4 +135,29 @@ assert.equal(WMB.catalog.cfg.pageSize, 20);
 WMB.catalog.configure({ catalogThreshold: 40, catalogPageSize: 999 });
 assert.equal(WMB.catalog.cfg.pageSize, 50);
 
+
+// El detalle siempre devuelve la documentación completa, aunque las páginas sean compactas.
+const documented = [{ server: 'desktop', name: 'execute', description: `${'command '.repeat(300)}end tool`, inputSchema: { type: 'object', properties: { command: { type: 'string', description: `${'parameter '.repeat(100)}end parameter` } } } }];
+for (const descriptionMode of ['compact', 'full', 'custom']) {
+  WMB.configureDescriptions({ descriptionMode, toolDescriptionLimit: 1, parameterDescriptionLimit: 1 });
+  const detail = WMB.catalog.run({ server: 'desktop', tool: 'execute' }, documented);
+  assert.ok(detail.text.includes('end tool') && detail.text.includes('end parameter'));
+  assert.ok(!detail.text.includes('[truncated]'));
+}
+assert.ok(WMB.catalog.run({ server: 'desktop', page: 1 }, documented).text.includes('[truncated]'));
+
+// Una descripción incompleta explica cómo pedir el detalle incluso con pocos MCP.
+WMB.configureDescriptions({ descriptionMode: 'compact' });
+const truncatedPrompt = WMB.buildSystemPrompt(documented);
+assert.ok(!WMB.catalog.isActive(documented));
+assert.match(truncatedPrompt, /\[truncated\] indica documentación incompleta/);
+assert.ok(truncatedPrompt.includes('"server":"wmb","name":"list_tools"'));
+assert.ok(truncatedPrompt.includes('"server":"<servidor de la herramienta>","tool":"<nombre de la herramienta>"'));
+assert.match(truncatedPrompt, /servidor MCP real usa el identificador wmb/);
+assert.equal(WMB.catalog.isMeta({ server: 'wmb', name: 'list_tools' }, documented, []), true);
+assert.ok(WMB.catalog.run({ server: 'desktop', page: 1 }, documented).text.includes('documentación incompleta'));
+assert.ok(WMB.catalog.run({ query: 'execute' }, documented).text.includes('documentación incompleta'));
+WMB.configureDescriptions({ descriptionMode: 'full' });
+assert.ok(!WMB.buildSystemPrompt(documented).includes('documentación incompleta'));
+
 console.log('✔ test_catalog: todo correcto');

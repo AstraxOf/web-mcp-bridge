@@ -7,7 +7,22 @@
   'use strict';
   const WMB = globalThis.WMB;
 
-  const oneLine = (text, max = 400) => String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+  // Normaliza los espacios y marca explícitamente cualquier descripción incompleta.
+  WMB.clipDescription = (text, max = 0) => {
+    const value = String(text ?? '').replace(/\s+/g, ' ').trim();
+    return max > 0 && value.length > max ? `${value.slice(0, max)} [truncated]` : value;
+  };
+  const defaults = { descriptionMode: 'compact', toolDescriptionLimit: 400, parameterDescriptionLimit: 200 };
+  let settings = { ...defaults };
+  WMB.configureDescriptions = (value = {}) => {
+    settings = { ...defaults };
+    if (['compact', 'full', 'custom'].includes(value.descriptionMode)) settings.descriptionMode = value.descriptionMode;
+    for (const key of ['toolDescriptionLimit', 'parameterDescriptionLimit']) {
+      if (Number.isSafeInteger(value[key]) && value[key] >= 0) settings[key] = value[key];
+    }
+  };
+  const limits = () => settings.descriptionMode === 'full' ? [0, 0]
+    : settings.descriptionMode === 'custom' ? [settings.toolDescriptionLimit, settings.parameterDescriptionLimit] : [defaults.toolDescriptionLimit, defaults.parameterDescriptionLimit];
 
   /** Tipo compacto de un JSON Schema: `string`, `"a"|"b"`, `number[]`, `{x: number, y?: number}`… */
   function typeOf(schema) {
@@ -39,7 +54,7 @@
   };
 
   /** Firma estable de un conjunto de herramientas (para detectar cambios). En modo catálogo cambia, para renovar las instrucciones. */
-  WMB.toolsSignature = (tools) => WMB.hash(tools.map((t) => `${t.server}.${t.name}`).sort().join('|') + (WMB.catalog?.isActive(tools) ? '|catalogo' : ''));
+  WMB.toolsSignature = (tools) => WMB.hash(tools.map((t) => `${t.server}.${t.name}`).sort().join('|') + (WMB.catalog?.isActive(tools) ? '|catalogo' : '') + `|descripciones:${limits().join(',')}`);
 
   /**
    * Recordatorio de UNA línea (~45 tokens) que se añade a cada mensaje para que la IA no olvide que tiene herramientas locales.
@@ -58,6 +73,7 @@
    */
   WMB.buildSystemPrompt = (tools) => {
     // v1.7.2: con muchas herramientas (> umbral) no se listan todas: la IA las consulta por páginas con wmb.list_tools.
+    const [toolLimit, parameterLimit] = limits();
     const catalog = WMB.catalog?.isActive(tools) ? WMB.catalog.split(tools) : null;
     const byServer = new Map();
     for (const tool of tools) {
@@ -88,20 +104,24 @@
     if (catalog) lines.push(...WMB.catalog.intro(tools, catalog));
 
     if (byServer.size === 0) lines.push(WMB.t('pr.noServers'));
+    let truncated = false;
     for (const [slug, { label, tools: serverTools }] of byServer) {
       if (catalog && !catalog.inline.has(slug)) continue; // los servidores grandes solo van por catálogo
       lines.push(`### \`${slug}\`${label && label !== slug ? ` (${label})` : ''}`);
       for (const tool of serverTools) {
         const schema = tool.inputSchema ?? {};
         const params = schema.type === 'object' || schema.properties ? signature(schema) : typeOf(schema);
-        const description = oneLine(tool.description);
+        const description = WMB.clipDescription(tool.description, toolLimit);
+        if (description.endsWith(' [truncated]')) truncated = true;
         lines.push(`- ${tool.name}(${params})${description ? `: ${description}` : ''}`);
         for (const [key, prop] of Object.entries(schema.properties ?? {})) {
-          const detail = oneLine(prop?.description, 200);
+          const detail = WMB.clipDescription(prop?.description, parameterLimit);
+          if (detail.endsWith(' [truncated]')) truncated = true;
           if (detail) lines.push(`  · ${key}: ${detail}`);
         }
       }
     }
+    if (truncated && WMB.catalog) lines.push('', WMB.t('ct.truncatedHint'));
     return lines.join('\n');
   };
 })();

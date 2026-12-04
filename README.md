@@ -251,6 +251,8 @@ Nothing was executed: your mcp_call block could not be read. Reason: invalid esc
 > [!NOTE]
 > A path such as `C:\new\test` is ambiguous for any JSON parser (`\n`, `\t`), which is why the prompt always asks for `/` in paths.
 
+In Settings → Limits, **Tool descriptions** controls descriptions included in the prompt: Compact (default) limits tools to 400 characters and parameters to 200; Full sends complete descriptions; Custom sets each limit independently (0 means unlimited). Truncated text is marked. Full descriptions can increase prompt size and token usage. Catalog pages remain compact, while a specific tool lookup returns its full descriptions.
+
 ### Paginated catalog (many tools)
 
 With several large MCPs at once (e.g. 329 tools) the full prompt was over 100,000 characters and froze the browser ("page unresponsive", mostly on Gemini). Now, when there are **more than 40 active tools**, the prompt (~2,000 characters) only lists the **connected servers** with their tool and page counts, and the AI queries them with a **local** bridge tool (it never reaches any MCP, needs no permission and is read-only):
