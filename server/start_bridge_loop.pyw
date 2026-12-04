@@ -1,4 +1,4 @@
-"""MCP bridge launcher.  v1.8.0
+"""MCP bridge launcher.  v1.8.1
 
 Mantiene vivo el puente (si cae, lo relanza) y escucha en 127.0.0.1:8098 para que la EXTENSION pueda
 ENCENDERLO, REINICIARLO y APAGARLO desde su panel (una extension no puede lanzar procesos por si sola).
@@ -9,6 +9,12 @@ ENCENDERLO, REINICIARLO y APAGARLO desde su panel (una extension no puede lanzar
 "Apagar" deja el puente apagado hasta que se pulse "Iniciar" (la marca .paused sobrevive a los reinicios del PC).
 Seguridad: solo atiende a la extension (Origin chrome-extension://) o a clientes sin Origin (CLI), y solo con Host local.
 
+Novedades 1.8.1 (actualizaciones automaticas)
+---------------------------------------------
+* POST /update/apply?tag=vX.Y.Z: descarga esa version del repositorio oficial en GitHub, valida el zip entero y sustituye los
+  archivos de la carpeta (copia de seguridad en .update_backup/, restauracion si algo falla). La extension se recarga despues.
+* Nunca toca server/servers.json, los logs ni .git; una carpeta que es un clon de git (copia de desarrollo) se rechaza.
+
 Novedades 1.7.0 (bug "se queda vivo el bridge anterior")
 ---------------------------------------------------------
 * El lanzador comprueba DE QUIEN es el puente que responde: si su servers.json no es el de esta carpeta (otra copia
@@ -17,18 +23,23 @@ Novedades 1.7.0 (bug "se queda vivo el bridge anterior")
 * Apagar / Reiniciar / Iniciar son GLOBALES: cierran los puentes (y lanzadores) de CUALQUIER carpeta.
 * Estando apagado a proposito, si algo vuelve a levantar un puente se vuelve a cerrar.
 """
+import io
 import json
 import os
+import re
 import socket
 import shutil
 import subprocess
 import sys
 import threading
 import time
+import urllib.error
+import urllib.parse
 import urllib.request
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "1.8.0"
+VERSION = "1.8.1"
 DIR = os.path.dirname(os.path.abspath(__file__))
 PY = os.path.join(os.path.dirname(sys.executable), "python.exe") if sys.executable.lower().endswith("pythonw.exe") else sys.executable
 LOG = os.path.join(DIR, "bridge.log")
@@ -101,6 +112,206 @@ def http_json(method, port, path, timeout=4):
             return json.loads(r.read().decode("utf-8") or "{}")
     except Exception:
         return None
+
+
+# ---------------------------------------------------------------- actualizaciones (v1.8.1)
+# Chrome no actualiza solo las extensiones "sin empaquetar". Por eso la extension le pide a ESTE lanzador que descargue una
+# version publicada en GitHub (releases del repositorio oficial) y sustituya los archivos de la carpeta; despues se recarga sola.
+# Salvaguardas: solo el repositorio oficial por https, etiqueta vX.Y.Z estricta, version ESTRICTAMENTE mayor, el zip se valida
+# entero ANTES de tocar nada (rutas, enlaces simbolicos, manifest), se guarda copia de lo que se pisa y, si algo falla, se restaura.
+# Nunca se tocan servers.json, los logs, .git ni node_modules; y una carpeta con .git (copia de desarrollo) se rechaza.
+
+ROOT = os.path.dirname(DIR)                          # carpeta del proyecto (la que carga el navegador)
+UPDATE_REPO = "AstraxOf/web-mcp-bridge"
+UPDATE_HOSTS = ("github.com", "codeload.github.com")
+UPDATE_MAX_ZIP = 60 * 1024 * 1024
+UPDATE_MAX_UNPACKED = 250 * 1024 * 1024
+UPDATE_MAX_FILES = 5000
+UPDATE_KEEP_BACKUPS = 3
+UPDATE_TAG_RE = re.compile(r"^v\d{1,4}\.\d{1,4}\.\d{1,4}$")
+UPDATE_TEXT_EXT = (".js", ".mjs", ".json", ".html", ".css", ".py", ".pyw", ".md", ".txt", ".cmd", ".yml", ".yaml", ".svg")
+
+
+class UpdateError(Exception):
+    """Fallo controlado de la actualizacion. `code` lo traduce la extension a un mensaje para el usuario."""
+
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
+def _vtuple(text):
+    m = re.match(r"^v?(\d+)\.(\d+)\.(\d+)", str(text or "").strip())
+    return tuple(int(x) for x in m.groups()) if m else None
+
+
+def _protected(rel):
+    """Archivos que una actualizacion NUNCA toca (datos del usuario, logs, git...)."""
+    parts = rel.lower().split("/")
+    if parts[0] in (".git", ".update_backup", "node_modules", "dist") or "__pycache__" in parts:
+        return True
+    if rel.lower() in ("server/servers.json", "server/.paused", ".paused"):
+        return True
+    return parts[-1].endswith((".log", ".bak", ".pyc", ".pid"))
+
+
+def check_update_root(root):
+    """Comprueba que `root` es la carpeta de la extension y que se puede actualizar. Devuelve la version instalada."""
+    if os.path.isdir(os.path.join(root, ".git")) and os.environ.get("WMB_UPDATE_ALLOW_GIT") != "1":
+        raise UpdateError("git", "this folder is a git clone (developer copy): update it with git pull")
+    try:
+        with open(os.path.join(root, "manifest.json"), encoding="utf-8-sig") as f:
+            current = json.load(f)
+        if not isinstance(current, dict) or not _vtuple(current.get("version")):
+            raise ValueError("no version")
+    except Exception:
+        raise UpdateError("root", "manifest.json was not found next to the server folder: this is not the extension folder")
+    return current
+
+
+def download_release(tag):
+    """Descarga el zip de la etiqueta del repositorio oficial. Devuelve los bytes."""
+    if not UPDATE_TAG_RE.match(tag or ""):
+        raise UpdateError("tag", "invalid version tag")
+    url = "https://github.com/%s/archive/refs/tags/%s.zip" % (UPDATE_REPO, tag)
+    req = urllib.request.Request(url, headers={"User-Agent": "web-mcp-bridge-launcher/" + VERSION})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as res:
+            final = urllib.parse.urlsplit(res.geturl())
+            if final.scheme != "https" or (final.hostname or "") not in UPDATE_HOSTS:
+                raise UpdateError("host", "the download was redirected to an unexpected site")
+            chunks, total = [], 0
+            while True:
+                chunk = res.read(65536)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > UPDATE_MAX_ZIP:
+                    raise UpdateError("size", "the download is too big")
+                chunks.append(chunk)
+    except UpdateError:
+        raise
+    except urllib.error.HTTPError as err:
+        raise UpdateError("download", "GitHub answered HTTP %s for %s" % (err.code, tag))
+    except Exception as err:
+        raise UpdateError("download", "could not download the release: %s" % (err,))
+    return b"".join(chunks)
+
+
+def _zip_rel(name, prefix):
+    """Ruta relativa y segura de una entrada del zip (sin '..', rutas absolutas ni unidades)."""
+    if "\\" in name or name.startswith("/") or not name.startswith(prefix):
+        raise UpdateError("zip", "unexpected path in the archive: %r" % name)
+    rel = name[len(prefix):]
+    parts = rel.split("/")
+    if any(p in ("", ".", "..") or ":" in p for p in parts):
+        raise UpdateError("zip", "unsafe path in the archive: %r" % name)
+    return rel
+
+
+def apply_update(data, tag, root=None):
+    """Valida el zip descargado y sustituye los archivos de `root`. Devuelve un resumen (dict) o lanza UpdateError."""
+    root = os.path.abspath(root or ROOT)
+    if not UPDATE_TAG_RE.match(tag or ""):
+        raise UpdateError("tag", "invalid version tag")
+    new_version = tag[1:]
+    current = check_update_root(root)
+    cur_version = str(current["version"])
+    if not _vtuple(new_version) > _vtuple(cur_version):
+        raise UpdateError("not_newer", "v%s is not newer than the installed v%s" % (new_version, cur_version))
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        raise UpdateError("zip", "the download is not a valid zip file")
+    entries = [i for i in zf.infolist() if not i.filename.endswith("/")]
+    if not entries or len(entries) > UPDATE_MAX_FILES or sum(i.file_size for i in entries) > UPDATE_MAX_UNPACKED:
+        raise UpdateError("zip", "the archive has an unexpected size")
+    prefix = entries[0].filename.split("/")[0] + "/"
+    payload = {}
+    for info in entries:
+        if (info.external_attr >> 16) & 0o170000 == 0o120000:
+            raise UpdateError("zip", "symbolic links are not allowed in an update")
+        rel = _zip_rel(info.filename, prefix)
+        if _protected(rel):
+            continue
+        with zf.open(info) as f:
+            blob = f.read(info.file_size + 1)
+        if len(blob) != info.file_size:
+            raise UpdateError("zip", "corrupt entry in the archive: %s" % rel)
+        payload[rel] = blob
+    if "manifest.json" not in payload or "background/background.js" not in payload:
+        raise UpdateError("zip", "the archive does not look like Web MCP Bridge")
+    try:
+        manifest = json.loads(payload["manifest.json"].decode("utf-8-sig"))
+    except Exception:
+        raise UpdateError("zip", "the archive has an unreadable manifest.json")
+    if manifest.get("name") != current.get("name") or str(manifest.get("version")) != new_version:
+        raise UpdateError("mismatch", "the archive is not Web MCP Bridge v%s" % new_version)
+
+    # Plan: solo se escribe lo que cambia (los saltos de linea CRLF/LF no cuentan). manifest.json va el ultimo.
+    plan = []
+    for rel, blob in payload.items():
+        dest = os.path.abspath(os.path.join(root, *rel.split("/")))
+        if os.path.commonpath([dest, root]) != root:
+            raise UpdateError("zip", "unsafe path in the archive: %r" % rel)
+        existed = os.path.isfile(dest)
+        if existed:
+            with open(dest, "rb") as f:
+                old = f.read()
+            if old == blob or (rel.lower().endswith(UPDATE_TEXT_EXT) and old.replace(b"\r\n", b"\n") == blob.replace(b"\r\n", b"\n")):
+                continue
+        elif os.path.exists(dest):
+            raise UpdateError("write", "%s exists and is not a file" % rel)
+        plan.append((rel, dest, blob, existed))
+    plan.sort(key=lambda row: (row[0] == "manifest.json", row[0]))
+
+    backup_dir = os.path.join(root, ".update_backup", "v%s-%s" % (cur_version, time.strftime("%Y%m%d-%H%M%S")))
+    written, tmp = [], None
+    try:
+        for rel, dest, blob, existed in plan:
+            saved = None
+            if existed:
+                saved = os.path.join(backup_dir, *rel.split("/"))
+                os.makedirs(os.path.dirname(saved), exist_ok=True)
+                shutil.copy2(dest, saved)
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            tmp = dest + ".wmb-new"
+            with open(tmp, "wb") as f:
+                f.write(blob)
+            os.replace(tmp, dest)
+            tmp = None
+            written.append((dest, saved))
+    except Exception as err:
+        for dest, saved in reversed(written):
+            try:
+                if saved:
+                    shutil.copy2(saved, dest)
+                else:
+                    os.remove(dest)
+            except OSError:
+                pass
+        if tmp:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+        raise UpdateError("write", "could not write the files (%s): the previous version was restored" % (err,))
+
+    try:  # solo se conservan las ultimas copias
+        base = os.path.join(root, ".update_backup")
+        olds = sorted((os.path.join(base, d) for d in os.listdir(base)), key=os.path.getmtime, reverse=True)
+        for stale in olds[UPDATE_KEEP_BACKUPS:]:
+            shutil.rmtree(stale, ignore_errors=True)
+    except OSError:
+        pass
+
+    changed = [row[0] for row in plan]
+    return {
+        "version": new_version, "from": cur_version, "changed": len(changed), "added": sum(1 for row in plan if not row[3]),
+        "backup": backup_dir if any(row[3] for row in plan) else None,
+        "bridge_changed": any(r.startswith("server/") and r.endswith(".py") for r in changed),
+        "launcher_changed": "server/start_bridge_loop.pyw" in changed,
+    }
 
 
 # ---------------------------------------------------------------- procesos (puentes y lanzadores de cualquier carpeta)
@@ -182,11 +393,14 @@ def spawn_bridge(launcher):
 
 
 class Launcher:
-    def __init__(self, config=CONFIG, paused_file=PAUSED_FILE, spawn=spawn_bridge, killer=None):
+    def __init__(self, config=CONFIG, paused_file=PAUSED_FILE, spawn=spawn_bridge, killer=None, root=None, downloader=None):
         self.config = config
         self.paused_file = paused_file
         self.spawn = spawn
         self.killer = killer or kill_bridges
+        self.root = root or ROOT
+        self.downloader = downloader or download_release
+        self._update_lock = threading.Lock()
         self.wake = threading.Event()
         self.quit = threading.Event()
         self._last_sweep = 0.0
@@ -223,7 +437,7 @@ class Launcher:
     def status(self):
         # port_open (no alive): con el puente apagado, alive() esperaba 2 s y la extension (1,5 s) daba el lanzador por muerto.
         return {"ok": True, "launcher": True, "version": VERSION, "dir": DIR, "pid": os.getpid(),
-                "paused": self.paused, "bridge": port_open(self.control_port)}
+                "paused": self.paused, "bridge": port_open(self.control_port), "update": True}
 
     def foreign_bridge(self):
         """True si el puente que responde en el puerto de control NO usa el servers.json de esta carpeta."""
@@ -263,6 +477,27 @@ class Launcher:
     def do_killall(self):
         """Cierra todos los puentes/lanzadores ajenos y los puentes propios SIN cambiar el estado encendido/apagado."""
         return self.killer(ours=True, foreign=True, launchers=True)
+
+    def do_update(self, tag):
+        """v1.8.1: descarga y aplica la version `tag`; si cambia el codigo del puente, lo reinicia. Lanza UpdateError."""
+        if not UPDATE_TAG_RE.match(tag or ""):
+            raise UpdateError("tag", "invalid version tag")
+        if not self._update_lock.acquire(False):
+            raise UpdateError("busy", "an update is already running")
+        try:
+            current = check_update_root(self.root)       # antes de descargar nada: git clone / carpeta equivocada
+            if not _vtuple(tag[1:]) > _vtuple(current["version"]):
+                raise UpdateError("not_newer", "%s is not newer than the installed v%s" % (tag, current["version"]))
+            _log("update to %s requested" % tag)
+            result = apply_update(self.downloader(tag), tag, root=self.root)
+            _log("update applied: %s" % json.dumps(result))
+            result["bridge_restarted"] = False
+            if result["bridge_changed"] and not self.paused:
+                self.do_restart()                        # el puente arranca de nuevo con el codigo nuevo
+                result["bridge_restarted"] = True
+            return result
+        finally:
+            self._update_lock.release()
 
     # ---- bucle principal ----
     def supervise(self):
@@ -351,6 +586,18 @@ class Handler(BaseHTTPRequestHandler):
         if not self._allowed():
             return self._reply(403, {"ok": False, "error": "origin not allowed"})
         launcher = self.server.launcher
+        parts = urllib.parse.urlsplit(self.path)
+        if parts.path == "/update/apply":
+            tag = (urllib.parse.parse_qs(parts.query).get("tag") or [""])[0]
+            try:
+                result = launcher.do_update(tag)
+            except UpdateError as err:
+                _log("update refused (%s): %s" % (err.code, err))
+                return self._reply(409 if err.code == "busy" else 422, {"ok": False, "code": err.code, "error": str(err)})
+            except Exception as err:
+                _log("update failed: %r" % (err,))
+                return self._reply(500, {"ok": False, "code": "download", "error": "the update failed: %s" % (err,)})
+            return self._reply(200, {"ok": True, **result})
         actions = {"/start": launcher.do_start, "/stop": launcher.do_stop, "/restart": launcher.do_restart}
         if self.path in actions:
             actions[self.path]()

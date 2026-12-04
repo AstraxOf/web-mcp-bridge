@@ -14,6 +14,7 @@ server/_*.out
 server/_*.err
 .paused
 server/.paused
+.update_backup/
 *.bak
 *.bak_*
 *.bak*

@@ -12,8 +12,10 @@ import {
   STORAGE_KEYS as KEYS, LEGACY_STORAGE_KEYS, DEFAULT_SETTINGS, MAX_ACTIVE_SERVERS,
   CALL_TIMEOUT_MS, HISTORY_LIMIT, SUPPORTED_URL_PATTERNS, PERMISSIONS, RESPONSE_DELAY_MAX_MS,
   NOTICES_URL, NOTICES_EVERY_MS, NOTICES_RETRY_MS, NOTICES_MAX_BYTES,
+  UPDATE_API_URL, UPDATE_EVERY_MS, UPDATE_RETRY_MS, UPDATE_MAX_BYTES, UPDATE_APPLY_TIMEOUT_MS, UPDATE_RELOAD_DELAY_MS,
 } from '../shared/constants.js';
 import { compareVersions, normalizeFeed, publicNotices, mergeFeed, safeLink } from './notices.js';
+import { parseRelease, shouldAutoApply, publicUpdate, isNewer } from './updater.js';
 
 /** @type {Map<string, McpConnection>} serverId → conexión */
 const connections = new Map();
@@ -239,6 +241,7 @@ async function getSnapshot() {
     settings,
     version: localVersion(),
     notices: await readNotices(),
+    update: await readUpdate(),
     bridge: publicBridge(),
     max: MAX_ACTIVE_SERVERS,
     servers: servers.map((s) => {
@@ -745,6 +748,176 @@ chrome.notifications?.onClicked?.addListener(async (id) => {
   chrome.notifications.clear(id);
 });
 
+// ------------- Actualizaciones automaticas (v1.8.1) -------------
+// Chrome no actualiza solo las extensiones sin empaquetar. Se consulta la ultima release del repositorio oficial y, si es
+// mayor, el lanzador local (server/start_bridge_loop.pyw) descarga y sustituye los archivos; despues la extension se recarga
+// sola (las pestañas de chat abiertas reciben los scripts nuevos sin recargar). Sin lanzador solo se avisa y se enlaza la release.
+
+const readUpdateRecord = async () => (await chrome.storage.local.get(KEYS.update))[KEYS.update] ?? null;
+const patchUpdateRecord = (changes) => withLock(async () => {
+  const next = { ...((await readUpdateRecord()) ?? {}), ...changes };
+  await chrome.storage.local.set({ [KEYS.update]: next });
+  return next;
+});
+
+let updating = false;
+const updateBusy = () => [...connections.values()].some((conn) => conn.pendingCount > 0); // no se reinicia con una llamada MCP en curso
+const readUpdate = async () => publicUpdate(await readUpdateRecord(), localVersion(), { applying: updating });
+
+function notifyUpdate(kind, title, message) {
+  try {
+    chrome.notifications?.create?.(`wmb-update:${kind}`, {
+      type: 'basic',
+      iconUrl: chrome.runtime.getURL('icons/icon128.png'),
+      title,
+      message: String(message ?? '').slice(0, 240),
+      priority: 1,
+    }, () => {
+      if (chrome.runtime.lastError) console.warn('[WMB] notificacion de actualizacion no mostrada:', chrome.runtime.lastError.message);
+    });
+  } catch { /* sin permiso de notificaciones */ }
+}
+
+chrome.notifications?.onClicked?.addListener(async (id) => {
+  if (!String(id).startsWith('wmb-update:')) return;
+  const rec = await readUpdateRecord().catch(() => null);
+  const link = safeLink(rec?.done?.url ?? rec?.latest?.url);
+  if (link) chrome.tabs.create({ url: link });
+  chrome.notifications.clear(id);
+});
+
+async function fetchLatestRelease() {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 8000);
+  try {
+    const res = await fetch(UPDATE_API_URL, { cache: 'no-store', credentials: 'omit', signal: ctl.signal, headers: { Accept: 'application/vnd.github+json' } });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (new URL(res.url || UPDATE_API_URL).hostname !== new URL(UPDATE_API_URL).hostname) throw new Error(T('bg.wrongSite'));
+    const text = await res.text();
+    if (text.length > UPDATE_MAX_BYTES) throw new Error(T('bg.noticesTooBig'));
+    return JSON.parse(text);
+  } finally { clearTimeout(timer); }
+}
+
+let updateRun = null;
+function checkUpdate(force = false) {
+  if (updateRun) return updateRun;
+  updateRun = runUpdateCheck(force).finally(() => { updateRun = null; });
+  return updateRun;
+}
+
+async function failUpdateCheck(message) {
+  // Conserva lo ultimo bueno y reintenta en ~5 min en lugar de esperar el ciclo completo.
+  await patchUpdateRecord({ checkedAt: Date.now() - UPDATE_EVERY_MS + UPDATE_RETRY_MS, error: message });
+  return { ok: false, error: message };
+}
+
+async function runUpdateCheck(force) {
+  const prev = await readUpdateRecord();
+  if (!force && Date.now() - (prev?.checkedAt ?? 0) < UPDATE_EVERY_MS) return { ok: true, throttled: true };
+  let raw;
+  try {
+    raw = await fetchLatestRelease();
+  } catch (err) {
+    const reason = err?.name === 'AbortError' ? T('bg.noReply') : err instanceof SyntaxError ? T('bg.badJson') : (err?.message ?? 'error');
+    return failUpdateCheck(T('bg.upd.checkFail', { reason }));
+  }
+  const parsed = parseRelease(raw);
+  if (!parsed.ok) return failUpdateCheck(T('bg.upd.badRelease'));
+  const { release } = parsed;
+  await patchUpdateRecord({
+    latest: release, checkedAt: Date.now(), error: null,
+    ...(prev?.latest?.tag === release.tag ? {} : { applyError: null }),
+  });
+  return { ok: true, available: isNewer(release.version, localVersion()), latest: release };
+}
+
+/** Si hay una version nueva: la instala sola (ajuste activo + lanzador encendido) o, si no puede, avisa UNA vez. */
+async function maybeAutoUpdate() {
+  const record = await readUpdateRecord();
+  const latest = record?.latest;
+  if (!latest || !isNewer(latest.version, localVersion()) || updating || record.pending) return { ok: true, skipped: true };
+  const { settings } = await loadState();
+  await probeBridge();
+  if (shouldAutoApply({ record, settings, launcherOnline: bridge.launcherOnline, busy: updateBusy(), current: localVersion() })) {
+    return applyUpdate({ manual: false });
+  }
+  const willInstall = settings.autoUpdate !== false && bridge.launcherOnline; // reintentara sola (llamada en curso o fallo reciente)
+  if (!willInstall && record.notifiedTag !== latest.tag) {
+    notifyUpdate(latest.tag, T('bg.upd.notifyTitle', { v: latest.version }), latest.notes || T('bg.upd.notifyMsg'));
+    await patchUpdateRecord({ notifiedTag: latest.tag });
+  }
+  return { ok: true, available: true };
+}
+
+const updateTick = async () => { await checkUpdate().catch(() => {}); await maybeAutoUpdate().catch(() => {}); };
+
+function updateErrorText(body) {
+  switch (body?.code) {
+    case 'git': return T('bg.upd.git');
+    case 'root': return T('bg.upd.root');
+    case 'not_newer': return T('bg.upd.otherFolder');
+    default: return T('bg.upd.fail', { reason: body?.error ?? 'error' });
+  }
+}
+
+async function updateFailed(latest, manual, message, { remember = true } = {}) {
+  if (remember) await patchUpdateRecord({ applyError: message, ...(manual ? {} : { autoTried: { tag: latest.tag, at: Date.now(), ok: false } }) });
+  if (!manual && remember) {
+    const record = await readUpdateRecord();
+    if (record?.failNotifiedTag !== latest.tag) {   // marca propia: haber avisado «hay versión nueva» no debe callar un fallo
+      notifyUpdate(`fail-${latest.tag}`, T('bg.upd.failTitle', { v: latest.version }), message);
+      await patchUpdateRecord({ failNotifiedTag: latest.tag });
+    }
+  }
+  updating = false;
+  return { ok: false, error: message };
+}
+
+/** Pide al lanzador que instale la ultima release y, si sale bien, recarga la extension. */
+async function applyUpdate({ manual = false } = {}) {
+  if (updating) return { ok: false, error: T('bg.upd.busy') };
+  const record = await readUpdateRecord();
+  const latest = record?.latest;
+  if (!latest || !isNewer(latest.version, localVersion())) return { ok: false, error: T('bg.upd.nothing') };
+  updating = true;
+  await probeBridge(true);
+  if (!bridge.launcherOnline) return updateFailed(latest, manual, T('bg.upd.noLauncher'), { remember: false });
+  let res;
+  try {
+    res = await launcherFetch(`/update/apply?tag=${encodeURIComponent(latest.tag)}`, { method: 'POST', timeout: UPDATE_APPLY_TIMEOUT_MS });
+  } catch (err) {
+    return updateFailed(latest, manual, err?.name === 'AbortError' ? T('bg.noReply') : T('bg.launcherUnreachable'));
+  }
+  if (res.status === 404) return updateFailed(latest, manual, T('bg.upd.oldLauncher'));
+  if (res.status !== 200 || !res.body?.ok) return updateFailed(latest, manual, updateErrorText(res.body));
+  await patchUpdateRecord({
+    applyError: null,
+    autoTried: { tag: latest.tag, at: Date.now(), ok: true },
+    pending: { from: localVersion(), to: latest.version, tag: latest.tag, at: Date.now(), notes: latest.notes, url: latest.url, launcherRestart: Boolean(res.body.launcher_changed) },
+  });
+  setTimeout(() => chrome.runtime.reload(), UPDATE_RELOAD_DELAY_MS); // `updating` sigue activo: el popup ve «actualizando» hasta la recarga
+  return { ok: true, updated: true, version: latest.version };
+}
+
+/** Tras recargarse con la version nueva: guarda «recien actualizada» (con las novedades) y avisa. */
+async function finishPendingUpdate() {
+  const record = await readUpdateRecord();
+  const pending = record?.pending;
+  if (!pending) return;
+  const now = localVersion();
+  if ((compareVersions(now, pending.to) ?? -1) < 0) {
+    // Los archivos cambiaron pero el navegador sigue con la version vieja (aun no recargo, o la extension se cargo desde OTRA carpeta).
+    if (Date.now() - (pending.at ?? 0) > 5 * 60_000) await patchUpdateRecord({ pending: null, applyError: T('bg.upd.notApplied') });
+    return;
+  }
+  await patchUpdateRecord({
+    pending: null, applyError: null, error: null,
+    done: { from: pending.from, to: now, tag: pending.tag, at: Date.now(), notes: pending.notes ?? '', url: pending.url ?? null, launcherRestart: Boolean(pending.launcherRestart), dismissed: false },
+  });
+  notifyUpdate(`done-${now}`, T('bg.upd.doneTitle', { v: now }), String(pending.notes ?? '').split('\n')[0] || T('bg.upd.doneMsg'));
+}
+
 /** Tras instalar o actualizar la extension, las pestañas de chat que ya estaban abiertas reciben los scripts nuevos sin recargar. */
 async function reinjectContentScripts() {
   if (!chrome.scripting?.executeScript) return;
@@ -771,6 +944,17 @@ async function handleMessage(msg, sender) {
       return discoverServers(true);
     case 'GET_NOTICES': return { ok: true, notices: await readNotices() };
     case 'CHECK_NOTICES': return checkNotices(true);
+    case 'CHECK_UPDATE': {
+      const res = await checkUpdate(true);
+      if (res.ok && res.available) maybeAutoUpdate().catch(() => {}); // si procede, se instala sola; la respuesta no espera
+      return { ...res, update: await readUpdate() };
+    }
+    case 'APPLY_UPDATE': return applyUpdate({ manual: true });
+    case 'DISMISS_UPDATE': {
+      const rec = await readUpdateRecord();
+      if (rec?.done) await patchUpdateRecord({ done: { ...rec.done, dismissed: true } });
+      return { ok: true, update: await readUpdate() };
+    }
     case 'READ_NOTICES': return markNoticesRead(msg.ids ?? 'all');
     case 'DISMISS_NOTICE': return markNoticesRead([msg.id], { dismiss: true });
     case 'RESTART_BRIDGE': return restartBridge();
@@ -817,6 +1001,8 @@ chrome.runtime.onInstalled.addListener(async (details) => {
     if (details?.reason === 'install' || details?.reason === 'update') reinjectContentScripts().catch(() => {});
     if (details?.reason === 'install') chrome.tabs.create({ url: chrome.runtime.getURL('welcome/welcome.html') }).catch(() => {}); // la bienvenida arranca SIEMPRE con la pantalla de idioma
     checkNotices().catch(() => {});
+    finishPendingUpdate().catch(() => {});
+    updateTick().catch(() => {});
   } catch (err) {
     // Al recargar la extensión Chrome puede cerrar el service worker a mitad (error «No SW»): es inofensivo, el arranque normal lo repite.
     console.warn('[WMB] onInstalled interrumpido:', err?.message ?? err);
@@ -825,9 +1011,11 @@ chrome.runtime.onInstalled.addListener(async (details) => {
 // Red de seguridad: si el SW se duerme, la alarma lo despierta y reconecta.
 chrome.alarms.create('wmb-keepalive', { periodInMinutes: 0.5 });
 chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === 'wmb-keepalive') { reconcile().catch(() => {}); discoverServers().catch(() => {}); checkNotices().catch(() => {}); }
+  if (alarm.name === 'wmb-keepalive') { reconcile().catch(() => {}); discoverServers().catch(() => {}); checkNotices().catch(() => {}); updateTick().catch(() => {}); }
 });
 
 reconcile().then(() => discoverServers(true)).catch((err) => console.error('[WMB] reconcile', err));
 chrome.storage.local.remove(LEGACY_STORAGE_KEYS).catch(() => {});
 checkNotices().catch(() => {});
+finishPendingUpdate().catch((err) => console.warn('[WMB] actualizacion pendiente:', err?.message ?? err));
+updateTick().catch(() => {});

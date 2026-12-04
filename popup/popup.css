@@ -38,6 +38,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, .switch input:f
 .top h1 { font-size: 15px; font-weight: 650; letter-spacing: -.01em; }
 .version { font-size: 11px; font-weight: 500; color: var(--muted); margin-left: 4px; }
 .sub { color: var(--muted); font-size: 12px; }
+.top h1 .state { font-weight: 500; margin-left: 8px; }
 
 /* Pestañas */
 .tabs { position: relative; display: flex; gap: 2px; margin: 0 var(--pad) 18px; padding: 3px; background: var(--surface-2); border-radius: 11px; }
@@ -215,3 +216,12 @@ button.primary:hover:not(:disabled) { box-shadow: 0 0 14px color-mix(in srgb, va
 #tab-settings .card { margin-bottom: 4px; }
 .setting.column select { margin-top: 10px; max-width: none; width: 160px; }
 .guide { display: flex; margin: 18px auto 6px; }
+
+/* v1.8.1: version nueva / recien actualizada */
+.update-card { border-left: 3px solid var(--accent); margin-bottom: 14px; }
+.update-card[hidden] { display: none; }
+.update-card strong { display: block; }
+.update-card .muted { margin: 2px 0 0; }
+.update-card .n-msg { max-height: 120px; overflow: auto; }
+.update-card .callout { margin-top: 10px; }
+.foot-row + .setting { border-top: 1px solid var(--line); }

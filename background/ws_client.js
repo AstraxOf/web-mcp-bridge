@@ -120,6 +120,9 @@ export class McpConnection {
     });
   }
 
+  /** Llamadas JSON-RPC aún sin respuesta (la actualización automática espera a que no haya ninguna). */
+  get pendingCount() { return this.#pending.size; }
+
   notify(method, params) {
     if (this.#ws?.readyState === WebSocket.OPEN) {
       this.#ws.send(JSON.stringify({ jsonrpc: '2.0', method, ...(params ? { params } : {}) }));
@@ -148,7 +151,7 @@ export class McpConnection {
     const init = await this.request('initialize', {
       protocolVersion: PROTOCOL_VERSION,
       capabilities: {},
-      clientInfo: { name: 'web-mcp-bridge', version: '1.8.0' },
+      clientInfo: { name: 'web-mcp-bridge', version: '1.8.1' },
     });
     this.serverInfo = init?.serverInfo ?? null;
     this.notify('notifications/initialized');

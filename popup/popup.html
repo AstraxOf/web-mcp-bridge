@@ -12,8 +12,7 @@
   <header class="top">
     <img src="../icons/icon48.png" alt="" width="34" height="34">
     <div class="grow">
-      <h1>Web MCP Bridge <span id="version" class="version"></span></h1>
-      <p id="master-label" class="sub">On</p>
+      <h1>Web MCP Bridge <span id="version" class="version"></span><span id="master-label" class="sub state">On</span></h1>
     </div>
     <div class="seg" id="lang-seg" role="group" data-i18n-aria="lang.switch">
       <button type="button" data-lang="en" title="English">EN</button>
@@ -35,6 +34,19 @@
   </nav>
 
   <main id="main">
+    <!-- v1.8.1: version nueva / recien actualizada (visible en cualquier pestaña) -->
+    <div id="update-card" class="card update-card" hidden>
+      <strong id="update-title"></strong>
+      <p id="update-sub" class="muted"></p>
+      <p id="update-notes" class="n-msg" hidden></p>
+      <p id="update-warn" class="callout warn" hidden></p>
+      <div class="n-actions">
+        <button id="update-now" type="button" class="primary small"><span data-i18n="p.up.now">Update now</span></button>
+        <button id="update-view" type="button" class="soft small"><span data-i18n="p.nt.viewGithub">View on GitHub</span></button>
+        <button id="update-dismiss" type="button" class="soft small"><span data-i18n="p.up.dismiss">Got it</span></button>
+      </div>
+    </div>
+
     <!-- Servers -->
     <section id="tab-servers">
       <div class="card bridge-card">
@@ -139,6 +151,17 @@
             <small data-i18n="p.set.noticesD"></small>
           </span>
         </label>
+        <label class="setting">
+          <span class="switch"><input type="checkbox" id="set-autoUpdate"><span></span></span>
+          <span class="txt">
+            <strong data-i18n="p.set.autoUpdate">Update automatically</strong>
+            <small data-i18n="p.set.autoUpdateD"></small>
+          </span>
+        </label>
+        <div class="foot-row">
+          <small id="update-line" class="muted"></small>
+          <button type="button" id="check-update" class="soft small"><i class="ico" data-ico="refresh"></i><span data-i18n="p.up.check">Check for updates</span></button>
+        </div>
         <label class="setting">
           <span class="switch"><input type="checkbox" id="set-autoDiscover"><span></span></span>
           <span class="txt">

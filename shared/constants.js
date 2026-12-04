@@ -16,9 +16,10 @@ export const STORAGE_KEYS = {
   dismissed: 'wmb_dismissed',
   notices: 'wmb_notices',
   bridge: 'wmb_bridge',
+  update: 'wmb_selfupdate',
 };
 
-/** Claves de versiones anteriores que se borran solas (v1.4: el sistema de actualizaciones automáticas se eliminó). */
+/** Claves de versiones anteriores que se borran solas (v1.4 eliminó el primer sistema de actualizaciones; el de v1.8.1 usa otra clave: wmb_selfupdate). */
 export const LEGACY_STORAGE_KEYS = ['wmb_update'];
 
 /** Permisos por MCP: allow = nunca pregunta · ask = pregunta en cada llamada · deny = bloqueado. */
@@ -56,6 +57,8 @@ export const DEFAULT_SETTINGS = {
   controlPort: 8099,
   /** Muestra los avisos del autor (novedades, versiones nuevas, incidencias). No instala nada: solo informa. */
   showNotices: true,
+  /** v1.8.1: busca versiones nuevas en GitHub y las instala solas (necesita el lanzador encendido). Nunca toca servers.json. */
+  autoUpdate: true,
   /** v1.7.0: pausa (ms) antes de entregar cada resultado al chat. Evita saturar a la IA («Too many requests») con preguntas cortas. 0 = al instante. Se cambia desde el panel flotante. */
   responseDelayMs: 1500,
   /** Longitud de las descripciones del prompt; 0 significa sin límite. */
@@ -89,6 +92,19 @@ export const NOTICES_MAX_ITEMS = 20;
 /** Los enlaces de un aviso solo pueden apuntar a estos sitios (https). */
 export const NOTICE_LINK_HOSTS = ['github.com', 'gist.github.com'];
 export const NOTICE_LINK_SUFFIXES = ['.github.io'];
+
+/**
+ * v1.8.1 · Actualizaciones automáticas: la última release publicada en el repositorio oficial (api.github.com, solo lectura).
+ * Chrome no actualiza solo las extensiones sin empaquetar: la instalación la hace el lanzador local (ver background/updater.js).
+ */
+export const UPDATE_REPO = 'AstraxOf/web-mcp-bridge';
+export const UPDATE_API_URL = `https://api.github.com/repos/${UPDATE_REPO}/releases/latest`;
+export const UPDATE_EVERY_MS = 30 * 60 * 1000;
+export const UPDATE_RETRY_MS = 5 * 60 * 1000;
+export const UPDATE_MAX_BYTES = 256 * 1024;
+export const UPDATE_APPLY_TIMEOUT_MS = 180_000;
+/** Pausa entre «actualizado» y la recarga de la extensión (deja tiempo a que la respuesta llegue al popup). */
+export const UPDATE_RELOAD_DELAY_MS = 1200;
 
 export const PROTOCOL_VERSION = '2025-03-26';
 export const CALL_TIMEOUT_MS = 120_000;

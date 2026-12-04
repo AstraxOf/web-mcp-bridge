@@ -450,6 +450,83 @@ $('#check-notices').addEventListener('click', async (event) => {
   await refresh(true);
 });
 
+// ───────────────────────── Actualizaciones (v1.8.1) ─────────────────────────
+
+let updateSig = '';
+function renderUpdate(state) {
+  const u = state.update ?? {};
+  const launcherOnline = Boolean(state.bridge?.launcherOnline);
+  const auto = state.settings.autoUpdate !== false;
+  const sig = JSON.stringify([u, launcherOnline, auto, loc()]);
+  if (sig === updateSig) return;
+  updateSig = sig;
+
+  $('#update-line').textContent = u.error ?? (u.checkedAt ? t('p.nt.checked', { when: new Date(u.checkedAt).toLocaleString(loc(), { dateStyle: 'short', timeStyle: 'short' }) }) : t('p.nt.never'));
+
+  const card = $('#update-card');
+  const target = u.latest;
+  const showing = Boolean((u.applying && target) || target || u.done);
+  card.hidden = !showing;
+  if (!showing) return;
+
+  let title;
+  let sub = '';
+  let notes = '';
+  let warn = u.applyError ?? '';
+  let url = null;
+  if (u.applying && target) {
+    title = t('p.up.updating', { v: target.version });
+  } else if (target) {
+    title = t('p.up.available', { v: target.version });
+    if (launcherOnline) sub = t(auto ? 'p.up.auto' : 'p.up.manual');
+    else warn = warn || t('p.up.needLauncher');
+    notes = target.notes;
+    url = target.url;
+  } else {
+    title = t('p.up.done', { v: u.done.to });
+    sub = t('p.up.doneSub');
+    notes = u.done.notes;
+    url = u.done.url;
+    if (u.done.launcherRestart) warn = t('p.up.launcherRestart');
+  }
+  $('#update-title').textContent = title;
+  $('#update-sub').textContent = sub;
+  $('#update-sub').hidden = !sub;
+  $('#update-notes').textContent = notes ?? '';
+  $('#update-notes').hidden = !notes;
+  $('#update-warn').textContent = warn;
+  $('#update-warn').hidden = !warn;
+  $('#update-now').hidden = !(target && !u.applying && launcherOnline);
+  $('#update-view').hidden = !url || Boolean(u.applying);
+  $('#update-view').dataset.url = url ?? '';
+  $('#update-dismiss').hidden = Boolean(target || u.applying || !u.done);
+}
+$('#update-view').addEventListener('click', (e) => { if (e.currentTarget.dataset.url) openLink(e.currentTarget.dataset.url); });
+$('#update-dismiss').addEventListener('click', guard(() => api('DISMISS_UPDATE')));
+$('#update-now').addEventListener('click', async (event) => {
+  const btn = event.currentTarget;
+  setBusy(btn, true);
+  try {
+    await api('APPLY_UPDATE');
+    toast(t('p.up.reloading'), 4000);
+    setTimeout(() => window.close(), 900); // la extensión se recarga sola: este panel deja de ser válido
+  } catch (err) { toast(err.message, 6000); }
+  setBusy(btn, false);
+  updateSig = '';
+  await refresh(true);
+});
+$('#check-update').addEventListener('click', async (event) => {
+  const btn = event.currentTarget;
+  setBusy(btn, true);
+  try {
+    const res = await api('CHECK_UPDATE');
+    toast(res.available ? t('p.up.foundToast', { v: res.latest.version }) : t('p.up.upToDate', { v: latest?.version ?? '' }), 4000);
+  } catch (err) { toast(err.message, 5000); }
+  setBusy(btn, false);
+  updateSig = '';
+  await refresh(true);
+});
+
 // ───────────────────────── Historial ─────────────────────────
 
 let historySig = '';
@@ -503,6 +580,7 @@ function renderSettings(state) {
   $('#set-autoEnableDiscovered').checked = Boolean(settings.autoEnableDiscovered);
   $('#set-focusFallback').checked = settings.focusFallback;
   $('#set-showNotices').checked = settings.showNotices !== false;
+  $('#set-autoUpdate').checked = settings.autoUpdate !== false;
   if (document.activeElement?.id !== 'set-reinjectEvery') $('#set-reinjectEvery').value = settings.reinjectEvery;
   if (document.activeElement?.id !== 'set-responseDelaySec') $('#set-responseDelaySec').value = (settings.responseDelayMs ?? 1500) / 1000;
   if (document.activeElement?.id !== 'set-language') $('#set-language').value = settings.language ?? 'en';
@@ -555,7 +633,7 @@ for (const key of ['toolDescriptionLimit', 'parameterDescriptionLimit']) {
     return api('UPDATE_SETTINGS', { settings: { [key]: value } });
   }));
 }
-for (const key of ['autoInject', 'autoSend', 'reminder', 'focusFallback', 'autoDiscover', 'autoEnableDiscovered', 'showNotices']) {
+for (const key of ['autoInject', 'autoSend', 'reminder', 'focusFallback', 'autoDiscover', 'autoEnableDiscovered', 'showNotices', 'autoUpdate']) {
   $(`#set-${key}`).addEventListener('change', guard((e) => api('UPDATE_SETTINGS', { settings: { [key]: e.target.checked } })));
 }
 $('#set-reinjectEvery').addEventListener('change', guard((e) => {
@@ -625,7 +703,7 @@ async function refresh(force = false) {
     latest = state;
     WMB.i18n.setLang(state.settings.language);
     WMB.i18n.setTheme(state.settings.theme);
-    const sig = JSON.stringify([state.version, state.notices, state.settings, state.bridge,
+    const sig = JSON.stringify([state.version, state.notices, state.update, state.settings, state.bridge,
       state.servers.map((s) => [s.id, s.name, s.url, s.enabled, s.permission, s.status, s.toolCount, s.auto, s.error, s.bridgeStatus, s.bridgeError])]);
     if (force || sig !== lastSig) {
       lastSig = sig;
@@ -635,6 +713,7 @@ async function refresh(force = false) {
       renderGlobalPermission(state.servers);
       renderSettings(state);
       renderNotices(state);
+      renderUpdate(state);
     }
     if (currentTab === 'history') await renderHistory();
   } catch (err) { toast(err.message); }

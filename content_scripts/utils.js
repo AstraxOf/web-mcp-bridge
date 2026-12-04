@@ -5,7 +5,7 @@
 (() => {
   'use strict';
   const WMB = (globalThis.WMB = globalThis.WMB || {});
-  WMB.VERSION = '1.8.0';
+  WMB.VERSION = '1.8.1';
   if (typeof WMB.t !== 'function') WMB.t = (key) => key; // respaldo si i18n.js no se cargó
 
   const nativeSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

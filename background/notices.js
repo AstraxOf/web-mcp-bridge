@@ -59,6 +59,9 @@ const clean = (value, max, { keepNewlines = false } = {}) => {
   return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
 };
 
+/** v1.8.1: lo reutiliza updater.js para limpiar el texto que llega de GitHub. */
+export { clean as cleanText };
+
 const toTime = (value) => {
   if (value === undefined || value === null || value === '') return null;
   const t = Date.parse(String(value));

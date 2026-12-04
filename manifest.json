@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Web MCP Bridge",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "description": "Connect ChatGPT, Gemini, Claude, DeepSeek, Grok, Z.ai, Qwen and Kimi to your local MCP servers over WebSocket.",
   "minimum_chrome_version": "116",
   "icons": {
@@ -37,7 +37,8 @@
     "ws://127.0.0.1/*",
     "http://127.0.0.1/*",
     "http://localhost/*",
-    "https://raw.githubusercontent.com/AstraxOf/web-mcp-bridge/*"
+    "https://raw.githubusercontent.com/AstraxOf/web-mcp-bridge/*",
+    "https://api.github.com/repos/AstraxOf/web-mcp-bridge/*"
   ],
   "background": {
     "service_worker": "background/background.js",

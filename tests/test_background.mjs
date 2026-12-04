@@ -12,7 +12,7 @@ globalThis.chrome = {
     set: async (obj) => { Object.assign(store, structuredClone(obj)); },
     remove: async (key) => { delete store[key]; },
   } },
-  runtime: { onMessage: { addListener: (fn) => { onMessage = fn; } }, onInstalled: { addListener: (fn) => { installed = fn; } } },
+  runtime: { onMessage: { addListener: (fn) => { onMessage = fn; } }, onInstalled: { addListener: (fn) => { installed = fn; } }, getManifest: () => ({ version: '99.0.0' }) },
   action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {} },
   alarms: { create() {}, onAlarm: { addListener() {} } },
   tabs: {
@@ -38,6 +38,7 @@ class FakeWebSocket {
   close() { this.readyState = 3; this.onclose?.(); }
 }
 globalThis.WebSocket = FakeWebSocket;
+globalThis.fetch = async () => { throw new TypeError('Failed to fetch (sin red en las pruebas)'); }; // v1.8.1: nada de red ni de actualizaciones reales
 
 const call = (msg, sender) => new Promise((resolve) => onMessage(msg, sender, resolve));
 await import('../background/background.js');
