@@ -257,7 +257,7 @@
     'wd.inject': [`Inject instructions`, `Inyectar instrucciones`],
     'wd.refresh': [`Refresh`, `Actualizar`],
     'wd.rescan': [`Rescan`, `Reescanear`],
-    'wd.rescanTip': [`Reads the AI's last reply again (in case the tab was slow and missed it)`, `Vuelve a leer la última respuesta de la IA (si la pestaña iba lenta y no la tomó)`],
+    'wd.rescanTip': [`Reads the AI's last reply again and runs its MCP call, even if it was left pending (slow tab, reopened chat)`, `Vuelve a leer la última respuesta de la IA y ejecuta su llamada MCP, aunque se haya quedado pendiente (pestaña lenta, chat reabierto)`],
     'wd.askTitle': [`The AI wants to run a tool`, `La IA quiere ejecutar una herramienta`],
     'wd.run': [`Run`, `Ejecutar`],
     'wd.always': [`Always allow`, `Permitir siempre`],
@@ -519,6 +519,7 @@
     'ad.purged': [`There was an old unsent result in the text box: I removed it so it isn't repeated.`, `Había un resultado viejo sin enviar en el cuadro de texto: lo quité para no repetirlo.`],
     'ad.sendTry': [`Send {n}/3: the chat didn't take the message; trying another method…`, `Envío {n}/3: el chat no aceptó el mensaje; pruebo otro método…`],
     'ad.sendFail': [`Could not confirm the result was sent to the chat.`, `No se pudo confirmar el envío del resultado al chat.`],
+    'ad.rescanNone': [`Rescan: there is no MCP call in the AI's last reply.`, `Reescanear: no hay ninguna llamada MCP en la última respuesta de la IA.`],
     'ad.cg.detected': [`call detected, running…`, `llamada detectada, ejecutando…`],
     'ad.ds.dup': [`DeepSeek · identical call already in progress: ignored`, `DeepSeek · llamada idéntica ya en curso: ignorada`],
 

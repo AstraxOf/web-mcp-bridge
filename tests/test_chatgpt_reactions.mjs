@@ -78,4 +78,27 @@ messages = [message('transition-call', 'mcp_call:transition')];
 fresh.rescan(); now += 1500; fresh.rescan();
 assert.deepEqual(transitionCalls, ['transition'], 'temporary-to-permanent URL must not mark a new response as history');
 stopTransition();
+// Issue #8: la conversación se abre con un mcp_call pendiente (la pestaña estaba cerrada o lenta) y el usuario
+// pulsa «Reescanear». Al abrir, el bloque solo se memoriza; el botón debe ejecutarlo.
+location.pathname = '/c/pending';
+location.href = 'https://chatgpt.com/c/pending';
+now += 600_000;
+messages = [message('h1', 'mcp_call:older'), message('h2', 'ok'), message('h3', 'mcp_call:pending')];
+const pending = WMB.findAdapter('chatgpt.com');
+const pendingFired = [];
+const stopPending = pending.observeResponses((d) => pendingFired.push(d.call.name));
+pending.rescan(); now += 1500; pending.rescan();
+assert.deepEqual(pendingFired, [], 'al abrir la conversación el bloque pendiente solo se memoriza');
+pending.forceRescan();
+assert.deepEqual(pendingFired, ['pending'], 'Reescanear ejecuta el ÚLTIMO mcp_call, aunque ya estuviera memorizado');
+now += 1500; pending.rescan(); now += 1500; pending.rescan();
+assert.deepEqual(pendingFired, ['pending'], 'pasado el Reescanear, el latido normal no lo repite');
+pending.forceRescan();
+assert.deepEqual(pendingFired, ['pending', 'pending'], 'cada pulsación del usuario vuelve a leer la última respuesta');
+// Si la última respuesta no trae llamada, no se ejecuta nada (ni una antigua)
+messages.push(message('h4', 'Plain final answer'));
+pending.forceRescan();
+assert.deepEqual(pendingFired, ['pending', 'pending'], 'sin llamada en el último mensaje no se ejecuta nada');
+stopPending();
+
 console.log('✔ test_chatgpt_reactions: all passed');

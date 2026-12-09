@@ -22,6 +22,7 @@
   const POLL_MS = 1000;         // latido: red de seguridad por si el MutationObserver se pierde un cambio
   const WAKE_MS = 30_000;       // pestaña oculta esperando respuesta sin cambios en el DOM → se «despierta» un instante
   const STUCK_MS = 2500;        // texto estable con el indicador «generando» pegado → se da por terminado
+  const FORCE_MS = 10_000;      // validez de un «Reescanear» (si la IA está generando, se aplica al terminar)
   const FRESH_CHAT_MS = 300_000;   // v1.7.0: 120 s -> 300 s (Gemini/DeepSeek lentos tardan en recibir la URL del chat nuevo)
   const STORE_KEY = 'wmb:executed';
   const STORE_LIMIT = 500;
@@ -41,6 +42,7 @@
       this.genSinceDelivery = false;  // la IA ya contesto despues del ultimo resultado entregado
       this.msgsAtDelivery = 0;
       this.baselineUntil = 0;
+      this.forceUntil = 0; // «Reescanear» pulsado: hasta entonces se vuelve a ejecutar la última llamada aunque esté memorizada
       this.lastActivity = 0;
       this.freshChat = false;
       this.awaitingSince = 0;   // momento en que se envió algo y se espera una respuesta nueva
@@ -146,6 +148,7 @@
         const expecting = this.pendingReply && now - this.lastSendAt < 300_000 && this.isNewAssistantResponse(messages)
           && (location.pathname === this.pathAtSend || this.freshChat);
         const baseline = now < this.baselineUntil && !expecting;
+        const force = this.forceActive();
         const sig = `${location.pathname}|${messages.length}|${last}|${WMB.hash(text)}`;
         if (!baseline && sig === lastSig) return;
         lastSig = sig;
@@ -160,6 +163,7 @@
           calls.forEach((call, n) => {
             if (!baseline && !this.#isFresh(messages, text)) { this.debug?.('err', tr('ad.sameMsg')); return; }
             let id = `${this.getMessageKey(element, i)}#${n}:${WMB.hash(JSON.stringify(call))}`;
+            if (force && i === last) this.forget(id); // el usuario lo pide: se ejecuta aunque estuviera memorizada
             if (this.executed.has(id)) {
               // El mismo mensaje y la misma llamada ya se procesaron.
               return;
@@ -168,6 +172,10 @@
             // Protocolo: una llamada por mensaje → solo se ejecuta la primera.
             if (!baseline && n === 0) callback({ id, call, element, responseIndex: i, responseText: text, extra: calls.length - 1 });
           });
+          if (force && i === last) {
+            this.forceUntil = 0;
+            if (!calls.length) this.debug?.('ok', tr('ad.rescanNone'));
+          }
           const looksBad = !baseline && i === last && !calls.length && !streaming && Boolean(WMB.looksMalformed?.(text));
           const quiet = now - stableSince >= this.malformedStableMs;
           if (looksBad && !quiet) lastSig = ''; // aun puede estar escribiendo: se vuelve a evaluar en el siguiente latido
@@ -418,10 +426,14 @@
      */
     forceRescan() {
       this.baselineUntil = 0;
+      this.forceUntil = Date.now() + FORCE_MS;
       this.genSinceDelivery = true;
       this.sendSnap = null; // el usuario pide reescanear: sin filtro anti-eco
       this.rescan();
     }
+
+    /** true mientras dura un «Reescanear» pedido por el usuario. */
+    forceActive() { return Date.now() < this.forceUntil; }
 
     /** Pulsa el botón de enviar. Las plataformas con botones especiales (p. ej. Gemini) pueden sobrescribirlo. */
     async activateSend(button) { button.click(); }

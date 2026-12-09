@@ -8,7 +8,7 @@
       "date": "2026-12-08",
       "expires": "2027-03-08",
       "maxVersion": "1.8.1",
-      "message": "Gemini works again after its redesign (new editor, send and stop buttons, attachments). New setting: \"Send long texts as a .txt file\" (Settings → Chat). Turn it off to type long results into the chat box instead of attaching a file; handy for free ChatGPT, which limits attachments. Installs by itself if automatic updates are on."
+      "message": "Gemini works again after its redesign, and its automatic send no longer depends on the interface language. The Rescan button now runs the last pending MCP call (it did nothing when you reopened a chat). New setting: \"Send long texts as a .txt file\" (Settings → Chat); turn it off to type long results into the chat box instead of attaching a file, handy for free ChatGPT. Installs by itself if automatic updates are on."
     },
     {
       "id": "2026-12-v1.8.2-es",
@@ -18,7 +18,7 @@
       "date": "2026-12-08",
       "expires": "2027-03-08",
       "maxVersion": "1.8.1",
-      "message": "Gemini vuelve a funcionar tras su rediseño (nuevo editor, botones de enviar y detener, adjuntos). Nuevo ajuste: «Enviar textos largos como archivo .txt» (Ajustes → Chat). Desactívalo para escribir los resultados largos en el cuadro de mensaje en vez de adjuntar un archivo; útil con ChatGPT gratis, que limita los adjuntos. Se instala solo si tienes activadas las actualizaciones automáticas."
+      "message": "Gemini vuelve a funcionar tras su rediseño y su envío automático ya no depende del idioma de la interfaz. El botón Reescanear ahora ejecuta la última llamada MCP pendiente (antes no hacía nada al reabrir un chat). Nuevo ajuste: «Enviar textos largos como archivo .txt» (Ajustes → Chat); desactívalo para escribir los resultados largos en el cuadro del chat en vez de adjuntar un archivo, útil con ChatGPT gratis. Se instala solo si tienes activadas las actualizaciones automáticas."
     },
     {
       "id": "2026-12-v1.8.1-en",

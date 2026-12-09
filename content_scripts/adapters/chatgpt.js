@@ -252,6 +252,7 @@
         if (streaming) this.lastActivity = now;
         if (this.lastDeliveryAt && this.hasReacted()) this.genSinceDelivery = true;
         const baseline = now - this.lastActivity >= ACTIVE_MS;
+        const force = this.forceActive(); // «Reescanear» del usuario
 
         const messages = this.getAssistantMessages();
         let last = messages.length - 1;
@@ -266,17 +267,22 @@
             seen.set(key, probe);
           }
           const calls = parseCalls(text);
-          const ready = baseline || (now - probe.since >= STABLE_MS && (!streaming || now - probe.since >= STUCK_MS));
+          const target = force && !streaming && i === last; // la última respuesta, a petición del usuario
+          const ready = target || baseline || (now - probe.since >= STABLE_MS && (!streaming || now - probe.since >= STUCK_MS));
           if (!ready) continue;
           for (let n = 0; n < calls.length; n += 1) {
             const call = calls[n];
             const id = `${key}#${n}:${WMB.hash(JSON.stringify(call))}`;
-            if (done.has(id)) continue;
+            if (done.has(id) && !target) continue;
             // Old messages are only recorded; never run a block from an older response.
-            if (baseline || i !== last) { done.set(id, {}); continue; }
-            if (!this.isNewAssistantResponse(messages)) continue;
+            if (!target && (baseline || i !== last)) { done.set(id, {}); continue; }
+            if (!target && !this.isNewAssistantResponse(messages)) continue;
             done.set(id, {});
             if (n === 0) { say(WMB.t?.('ad.cg.detected') ?? 'call detected, running…'); callback({ id, call, element, responseIndex: i, responseText: text, extra: calls.length - 1 }); }
+          }
+          if (target) {
+            this.forceUntil = 0;
+            if (!calls.length) say(WMB.t?.('ad.rescanNone') ?? 'no MCP call found in the last reply');
           }
           if (!baseline && i === last && !streaming && !calls.length && onDone && this.isNewAssistantResponse(messages)) {
             const doneKey = `${key}:${WMB.hash(text)}`;
