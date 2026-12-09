@@ -575,6 +575,7 @@ function renderSettings(state) {
   }
   $('#set-autoInject').checked = settings.autoInject;
   $('#set-autoSend').checked = settings.autoSend;
+  $('#set-longTextAsFile').checked = settings.longTextAsFile !== false;
   $('#set-reminder').checked = settings.reminder;
   $('#set-autoDiscover').checked = settings.autoDiscover !== false;
   $('#set-autoEnableDiscovered').checked = Boolean(settings.autoEnableDiscovered);
@@ -633,7 +634,7 @@ for (const key of ['toolDescriptionLimit', 'parameterDescriptionLimit']) {
     return api('UPDATE_SETTINGS', { settings: { [key]: value } });
   }));
 }
-for (const key of ['autoInject', 'autoSend', 'reminder', 'focusFallback', 'autoDiscover', 'autoEnableDiscovered', 'showNotices', 'autoUpdate']) {
+for (const key of ['autoInject', 'autoSend', 'longTextAsFile', 'reminder', 'focusFallback', 'autoDiscover', 'autoEnableDiscovered', 'showNotices', 'autoUpdate']) {
   $(`#set-${key}`).addEventListener('change', guard((e) => api('UPDATE_SETTINGS', { settings: { [key]: e.target.checked } })));
 }
 $('#set-reinjectEvery').addEventListener('change', guard((e) => {

@@ -140,5 +140,11 @@ assert.equal(descriptions.descriptionMode, 'compact');
 assert.equal(descriptions.toolDescriptionLimit, 400);
 assert.equal(descriptions.parameterDescriptionLimit, 200);
 
+// «Textos largos como .txt»: activado por defecto y persistente.
+await chrome.storage.local.set({ wmb_settings: {} });
+assert.equal((await call({ type: 'GET_STATE' })).settings.longTextAsFile, true);
+assert.equal((await call({ type: 'UPDATE_SETTINGS', settings: { longTextAsFile: false } })).ok, true);
+assert.equal((await call({ type: 'GET_STATE' })).settings.longTextAsFile, false);
+
 console.log('✔ test_background: todo correcto');
 process.exit(0); // el keepalive del service worker mantiene vivo el proceso

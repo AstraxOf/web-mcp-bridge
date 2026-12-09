@@ -5,7 +5,7 @@
 (() => {
   'use strict';
   const WMB = (globalThis.WMB = globalThis.WMB || {});
-  WMB.VERSION = '1.8.1';
+  WMB.VERSION = '1.8.2';
   if (typeof WMB.t !== 'function') WMB.t = (key) => key; // respaldo si i18n.js no se cargó
 
   const nativeSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -219,14 +219,15 @@
    *  - imágenes/audio/blobs → archivos adjuntos;
    *  - texto que supere `maxChars` → se adjunta COMPLETO como .txt y en línea queda un extracto.
    * Si el adjunto falla, `build(false)` deja TODO el texto en línea.
+   * Con `longTextAsFile: false` no se crea el .txt y el texto va entero en línea.
    * @returns {{files:object[], build:(attached:boolean)=>string}}
    */
-  WMB.planResult = (result, { server, name, status, maxChars = 12000 }) => {
+  WMB.planResult = (result, { server, name, status, maxChars = 12000, longTextAsFile = true }) => {
     const base = `${server}_${name}`.replace(/[^\w.-]+/g, '_').slice(0, 40);
     const { parts, files } = WMB.parseResult(result, base);
     const full = WMB.renderParts(parts, true);
     let overflow = null;
-    if (full.length > maxChars) {
+    if (longTextAsFile && full.length > maxChars) {
       overflow = { name: `${base}${WMB.t('ut.fullSuffix')}.txt`, mime: 'text/plain', text: full, bytes: full.length, overflow: true };
       files.push(overflow);
     }

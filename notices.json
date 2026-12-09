@@ -1,6 +1,26 @@
 {
   "notices": [
     {
+      "id": "2026-12-v1.8.2-en",
+      "title": "Web MCP Bridge 1.8.2",
+      "url": "https://github.com/AstraxOf/web-mcp-bridge/releases/tag/v1.8.2",
+      "level": "update",
+      "date": "2026-12-08",
+      "expires": "2027-03-08",
+      "maxVersion": "1.8.1",
+      "message": "Gemini works again after its redesign (new editor, send and stop buttons, attachments). New setting: \"Send long texts as a .txt file\" (Settings → Chat). Turn it off to type long results into the chat box instead of attaching a file; handy for free ChatGPT, which limits attachments. Installs by itself if automatic updates are on."
+    },
+    {
+      "id": "2026-12-v1.8.2-es",
+      "title": "Web MCP Bridge 1.8.2",
+      "url": "https://github.com/AstraxOf/web-mcp-bridge/releases/tag/v1.8.2",
+      "level": "update",
+      "date": "2026-12-08",
+      "expires": "2027-03-08",
+      "maxVersion": "1.8.1",
+      "message": "Gemini vuelve a funcionar tras su rediseño (nuevo editor, botones de enviar y detener, adjuntos). Nuevo ajuste: «Enviar textos largos como archivo .txt» (Ajustes → Chat). Desactívalo para escribir los resultados largos en el cuadro de mensaje en vez de adjuntar un archivo; útil con ChatGPT gratis, que limita los adjuntos. Se instala solo si tienes activadas las actualizaciones automáticas."
+    },
+    {
       "id": "2026-12-v1.8.1-en",
       "title": "Web MCP Bridge 1.8.1",
       "message": "New: automatic updates (update by hand to 1.8.1 this one time; later versions install themselves). Fixed in Gemini: new send button, hidden stop button and waiting for attachments to finish uploading. New: configurable MCP tool description limits (PR #5, thanks Adiker).",

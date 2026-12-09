@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Web MCP Bridge",
-  "version": "1.8.1",
+  "version": "1.8.2",
   "description": "Connect ChatGPT, Gemini, Claude, DeepSeek, Grok, Z.ai, Qwen and Kimi to your local MCP servers over WebSocket.",
   "minimum_chrome_version": "116",
   "icons": {

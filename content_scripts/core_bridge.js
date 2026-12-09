@@ -177,10 +177,20 @@
     await WMB.sleep(wait);
   }
 
+  /** Se lee del storage en cada entrega: el estado local puede tardar unos segundos en ver un cambio del popup. */
+  async function longTextAsFile() {
+    try {
+      const data = await chrome.storage.local.get('wmb_settings');
+      return data.wmb_settings?.longTextAsFile !== false;
+    } catch {
+      return state.settings.longTextAsFile !== false;
+    }
+  }
+
   async function deliver(srv, call, { status, text, raw, note }) {
     const { autoSend, maxResultChars, reminder } = state.settings;
     await paceDelivery();
-    const plan = WMB.planResult(raw ?? { content: [{ type: 'text', text }] }, { server: srv.slug, name: call.name, status, maxChars: maxResultChars });
+    const plan = WMB.planResult(raw ?? { content: [{ type: 'text', text }] }, { server: srv.slug, name: call.name, status, maxChars: maxResultChars, longTextAsFile: await longTextAsFile() });
 
     let attached = true;
     if (plan.files.length) {

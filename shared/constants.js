@@ -43,6 +43,8 @@ export const DEFAULT_SETTINGS = {
   autoSend: true,
   /** Máximo de caracteres de un resultado dentro del mensaje. Lo que lo supere se adjunta COMPLETO como archivo (nunca se recorta). */
   maxResultChars: 12000,
+  /** Los textos que superen el máximo se adjuntan como .txt. Si es false van enteros en el mensaje. */
+  longTextAsFile: true,
   /** Añade una línea corta a cada mensaje para que la IA no olvide que tiene herramientas locales. */
   reminder: true,
   /** Cada N mensajes del usuario se vuelven a enviar las instrucciones completas (0 = nunca). */
