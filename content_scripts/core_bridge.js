@@ -96,7 +96,7 @@
   adapter.debug = (kind, message) => widget.log(kind, message);
 
   function injectionStatus() {
-    if (document.body.textContent.includes(`[WMB:${WMB.toolsSignature(state.tools)}]`)) return 'ok';
+    if (hasInstructions()) return 'ok';
     return sessionStorage.getItem(INJECT_KEY) ? 'stale' : 'none';
   }
 
@@ -374,7 +374,7 @@
   let injecting = false;
 
   /** ¿Ya están las instrucciones (con las herramientas actuales) en esta conversación? */
-  const hasInstructions = () => document.body.textContent.includes(`[WMB:${WMB.toolsSignature(state.tools)}]`);
+  function hasInstructions() { return adapter.hasInstructions(WMB.toolsSignature(state.tools)); }
 
   /**
    * Intercepta el envío del usuario (Enter o botón) y le añade, según el caso:

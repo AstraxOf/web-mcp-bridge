@@ -66,6 +66,7 @@
     // ───────────── Acceso al DOM ─────────────
 
     getComposer() { return WMB.firstVisible(this.selectors.composer, document, { loose: true }); }
+    hasInstructions(signature) { return document.body.textContent.includes(`[WMB:${signature}]`); }
     getSendButton() { return WMB.firstVisible(this.selectors.sendButton, document, { loose: true }); }
     getAssistantMessages() { return WMB.allMatches(this.selectors.assistantMessages); }
     isStreaming() { return WMB.exists(this.selectors.stopButton); }

@@ -158,11 +158,10 @@
         selectors: {
           composer: [
             '#prompt-textarea',
-            'div.ProseMirror[contenteditable="true"]',
-            'form div[contenteditable="true"]',
+            'form div[data-composer-markdown][contenteditable="true"]',
+            'form[data-chatgpt-composer] div[contenteditable="true"]',
             'textarea[name="prompt-textarea"]',
             'textarea[data-id="root"]',
-            'form textarea',
           ],
           sendButton: [
             'button[data-testid="send-button"]',
@@ -189,6 +188,13 @@
           fileInput: ['input[type="file"]'],
         },
       });
+    }
+
+    hasInstructions(signature) {
+      const marker = `[WMB:${signature}]`;
+      const composer = this.getComposer();
+      return Boolean((composer && WMB.dom.getText(composer).includes(marker))
+        || [...document.querySelectorAll(USER_SEL)].some((el) => el.textContent.includes(marker)));
     }
 
     matches(hostname) {
