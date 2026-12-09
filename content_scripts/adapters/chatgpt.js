@@ -149,6 +149,15 @@
 
   const inDocumentOrder = (a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
 
+  // ChatGPT mantiene conversaciones anteriores montadas dentro de contenedores display:none.
+  // No dependemos del tamaño: una pestaña en segundo plano también debe seguir funcionando.
+  function inActiveThread(element) {
+    for (let node = element; node; node = node.parentElement) {
+      if (getComputedStyle(node).display === 'none') return false;
+    }
+    return true;
+  }
+
   class ChatGPTAdapter extends WMB.BaseAdapter {
 
     constructor() {
@@ -194,11 +203,17 @@
       const marker = `[WMB:${signature}]`;
       const composer = this.getComposer();
       return Boolean((composer && WMB.dom.getText(composer).includes(marker))
-        || [...document.querySelectorAll(USER_SEL)].some((el) => el.textContent.includes(marker)));
+        || [...document.querySelectorAll(USER_SEL)].some((el) => inActiveThread(el) && el.textContent.includes(marker)));
     }
 
     matches(hostname) {
       return hostname === 'chatgpt.com' || hostname.endsWith('.chatgpt.com') || hostname === 'chat.openai.com';
+    }
+
+    markActivity() {
+      // Sincronizar la navegación antes de registrar el envío evita borrar la actividad en el siguiente análisis.
+      this.syncConversation?.();
+      super.markActivity();
     }
 
     getMessageKey(element, index) {
@@ -222,6 +237,7 @@
 
       const all = [...known, ...extras];
       const list = all
+        .filter(inActiveThread)
         .filter((el) => !all.some((other) => other !== el && other.contains(el)))
         .sort(inDocumentOrder)
         .map(wrap);
@@ -243,16 +259,20 @@
       const convOf = () => (location.pathname.match(/\/c\/([^/?#]+)/) || [])[1] || null;
       let conv = convOf();
 
-      const scan = () => {
-        const now = Date.now();
-
-        // Cambio de conversación (a otra o a «chat nuevo»): se empieza de cero. Un chat nuevo que recibe su URL
-        // (/ → /c/<id>) NO cuenta como cambio.
+      // Cambio de conversación (a otra o a «chat nuevo»): se empieza de cero. Un chat nuevo que recibe su URL
+      // (/ → /c/<id>) NO cuenta como cambio.
+      const syncConversation = () => {
         const nowConv = convOf();
         if (nowConv !== conv) {
           if (conv !== null && !conv.startsWith('local-chatgpt')) { done.clear(); this.lastActivity = 0; lastDone = ''; }
           conv = nowConv;
         }
+      };
+      this.syncConversation = syncConversation;
+
+      const scan = () => {
+        const now = Date.now();
+        syncConversation();
 
         const streaming = this.isStreaming();
         if (streaming) this.lastActivity = now;
@@ -321,6 +341,7 @@
 
       return () => {
         alive = false;
+        if (this.syncConversation === syncConversation) this.syncConversation = null;
         observer.disconnect();
         document.removeEventListener('visibilitychange', wake);
         window.removeEventListener('focus', wake);

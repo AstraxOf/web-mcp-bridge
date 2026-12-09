@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 
 globalThis.sessionStorage = { getItem: () => null, setItem() {} };
+globalThis.getComputedStyle = (el) => ({ display: el.display || 'block' });
 const response = { textContent: 'Response [WMB:test]', offsetWidth: 100 };
 const composer = { textContent: 'Draft', offsetWidth: 100 };
 let formPresent = true;
@@ -31,6 +32,8 @@ assert.match(composer.textContent, /Draft\[WMB:test\]/);
 assert.equal(response.textContent, 'Response [WMB:test]');
 assert.equal(adapter.hasInstructions('test'), true);
 composer.textContent = '';
+users = [{ textContent: '[WMB:test] instructions', parentElement: { display: 'none' } }];
+assert.equal(adapter.hasInstructions('test'), false, 'hidden conversations do not supply instructions');
 users = [{ textContent: '[WMB:test] instructions' }];
 assert.equal(adapter.hasInstructions('test'), true);
 users = [];
