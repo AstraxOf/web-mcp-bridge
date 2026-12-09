@@ -4,7 +4,7 @@
  * model-response). Los selectores antiguos (Quill / <rich-textarea>) se conservan como respaldo.
  *
  * Correcciones (Gemini):
- *  - El botón de enviar es ahora el componente <gem-icon-button class="send-button submit"> (con un <button> dentro).
+ *  - El botón real se encuentra por la estructura del formulario, sin depender del idioma de Gemini.
  *  - El botón de «detener» también existe en el DOM aunque esté oculto: contarlo como «generando» bloqueaba el envío
  *    (la extensión esperaba 4 s y se rendía). Ahora solo cuenta si está visible.
  *  - Con adjunto (.txt) se espera a que termine de subirse antes de enviar.
@@ -45,15 +45,9 @@
             'textarea',
           ],
           sendButton: [
-            'button[data-test-id="send-button"]',
-            'gem-icon-button.send-button.submit',
-            'button.send-button.submit',
-            'gem-icon-button.send-button:not(.stop)',
-            'button.send-button:not(.stop)',
-            'button[aria-label*="Send message" i]',
-            'button[aria-label*="Enviar mensaje" i]',
-            'button[aria-label*="Send" i]',
-            'button[aria-label*="Enviar" i]',
+            'button[data-test-id="send-button"], [data-test-id="send-button"] button',
+            'gem-icon-button.send-button.submit, button.send-button.submit',
+            'gem-icon-button.send-button:not(.stop), button.send-button:not(.stop)',
           ],
           assistantMessages: [
             'section[data-test-id="model-response"]',
@@ -63,12 +57,8 @@
             '.model-response-text',
           ],
           stopButton: [
-            'button[data-test-id="stop-button"]',
-            'gem-icon-button.send-button.stop',
-            'button.send-button.stop',
-            'button[aria-label*="Stop" i]',
-            'button[aria-label*="Detener" i]',
-            'button[aria-label*="Parar" i]',
+            'button[data-test-id="stop-button"], [data-test-id="stop-button"] button',
+            'gem-icon-button.send-button.stop, button.send-button.stop',
           ],
         },
       });
@@ -84,80 +74,61 @@
       return turn?.getAttribute('data-model-response-turn-id') || super.getMessageKey(element, index);
     }
 
-    /** Primer botón de «detener» realmente VISIBLE (en Gemini el botón oculto sigue en el DOM). */
-    #visibleStop() {
-      for (const selector of this.selectors.stopButton) {
-        let list;
-        try { list = document.querySelectorAll(selector); } catch { continue; }
-        for (const el of list) {
-          if (!WMB.isVisible(el) || el.closest('[hidden], [aria-hidden="true"]')) continue;
-          const style = getComputedStyle(el);
-          if (style.visibility === 'hidden' || style.display === 'none' || Number(style.opacity) === 0) continue;
-          return el;
+    #composerScopes() {
+      const composer = this.getComposer();
+      if (!composer) return [];
+      // Primero el área de entrada más cercana; la barra puede estar en un contenedor exterior.
+      const scopes = [];
+      const selector = 'input-area-v2, .input-area-container, .text-input-field, form';
+      for (let root = composer.closest(selector); root; root = root.parentElement?.closest(selector)) {
+        scopes.push(root);
+      }
+      return scopes;
+    }
+
+    #usableControl(element) {
+      if (!WMB.isVisible(element) ||
+          element.closest('.timeline-dot, [hidden], [aria-hidden="true"], [inert]')) return false;
+      const style = getComputedStyle(element);
+      return style.visibility !== 'hidden' && style.visibility !== 'collapse' &&
+        style.display !== 'none' && style.opacity !== '0';
+    }
+
+    #findControl(scopes, selectors, { send = false } = {}) {
+      for (const root of scopes) {
+        for (const selector of selectors) {
+          for (const match of root.querySelectorAll(selector)) {
+            if (!this.#usableControl(match)) continue;
+            const button = match.tagName === 'BUTTON' ? match : match.querySelector('button');
+            if (!button || !this.#usableControl(button)) continue;
+            if (send && (button.disabled ||
+                button.closest('[disabled], [aria-disabled="true"], .stop, [data-test-id="stop-button"]'))) continue;
+            return button;
+          }
         }
       }
       return null;
+    }
+
+    #visibleStop() {
+      const scopes = this.#composerScopes();
+      return this.#findControl(scopes.length ? scopes : [document], this.selectors.stopButton);
     }
 
     isStreaming() {
       return Boolean(this.#visibleStop());
     }
 
-    /**
-     * Devuelve siempre el <button> real: si el selector encontró el componente <gem-icon-button>, se usa el botón de
-     * dentro (es el que tiene `disabled` y recibe el clic).
-     */
     getSendButton() {
-      const el = super.getSendButton();
-      if (!el) return null;
-      if (el.tagName === 'BUTTON') return el;
-      return el.querySelector('button') ?? el;
-    }
-
-    #textGone() {
       const composer = this.getComposer();
-      return !composer || WMB.dom.getText(composer).trim().length === 0;
-    }
-
-    /**
-     * Pulsa el botón de enviar. Si Gemini ignora el clic simple, se prueba (parando en cuanto el texto sale del cuadro):
-     * secuencia completa de puntero/ratón → mismo gesto sobre <gem-icon-button> → Enter.
-     */
-    async activateSend(button) {
-      const press = (el) => {
-        const r = el.getBoundingClientRect();
-        const pos = { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
-        const base = { bubbles: true, cancelable: true, composed: true, view: window, button: 0, ...pos };
-        const pointer = { ...base, pointerId: 1, pointerType: 'mouse', isPrimary: true };
-        el.dispatchEvent(new PointerEvent('pointerdown', pointer));
-        el.dispatchEvent(new MouseEvent('mousedown', base));
-        el.dispatchEvent(new PointerEvent('pointerup', pointer));
-        el.dispatchEvent(new MouseEvent('mouseup', base));
-        el.dispatchEvent(new MouseEvent('click', base));
-      };
-      const attempts = [
-        ['clic', () => button.click()],
-        ['eventos de puntero', () => press(button)],
-        ['componente gem-icon-button', () => {
-          const host = button.closest('gem-icon-button');
-          press(host && host !== button ? host : (button.parentElement ?? button));
-        }],
-        ['Enter', () => {
-          const composer = this.getComposer();
-          composer?.focus();
-          const init = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true };
-          for (const type of ['keydown', 'keypress', 'keyup']) composer?.dispatchEvent(new KeyboardEvent(type, init));
-        }],
-      ];
-      for (const [name, run] of attempts) {
-        if (this.#textGone()) return;
-        run();
-        if (await WMB.waitFor(() => this.#textGone(), { timeout: 2000, interval: 150 })) {
-          log('enviado con:', name);
-          return;
-        }
-        log('no envió con:', name);
-      }
+      if (!composer) return null;
+      const scopes = this.#composerScopes();
+      const send = { send: true };
+      const direct = this.#findControl(scopes.length ? scopes : [document], this.selectors.sendButton, send);
+      if (direct) return direct;
+      // El botón de tipo submit solo sirve como respaldo en el formulario del editor.
+      const form = composer.closest('form');
+      return form ? this.#findControl([form], ['button[type="submit"]'], send) : null;
     }
 
     #inputRoot() {
