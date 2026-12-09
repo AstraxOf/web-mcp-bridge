@@ -408,6 +408,21 @@
       el.dispatchEvent(new Event('input', { bubbles: true }));
       return !el.value;
     }
+    // Lexical (Gemini, Kimi) sincroniza la selección de forma asíncrona: hay que esperar antes de borrar,
+    // y nunca tocar textContent (rompe el estado interno del editor).
+    if (el.hasAttribute?.('data-lexical-editor')) {
+      for (let attempt = 0; attempt < 2 && dom.getText(el).trim(); attempt += 1) {
+        el.focus();
+        const all = document.createRange();
+        all.selectNodeContents(el);
+        getSelection().removeAllRanges();
+        getSelection().addRange(all);
+        await WMB.sleep(80);
+        el.dispatchEvent(new InputEvent('beforeinput', { inputType: 'deleteContentBackward', bubbles: true, cancelable: true }));
+        await WMB.sleep(80);
+      }
+      return !dom.getText(el).trim();
+    }
     const selection = getSelection();
     const range = document.createRange();
     range.selectNodeContents(el);

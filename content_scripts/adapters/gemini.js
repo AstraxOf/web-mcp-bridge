@@ -1,6 +1,7 @@
 /**
  * gemini.js — Adaptador para Google Gemini (gemini.google.com).
- * El editor es Quill (`.ql-editor`) dentro del componente <rich-textarea>.
+ * Interfaz nueva (dic. 2026): editor Lexical y atributos `data-test-id` (prompt-input, send-button, stop-button,
+ * model-response). Los selectores antiguos (Quill / <rich-textarea>) se conservan como respaldo.
  *
  * Correcciones (Gemini):
  *  - El botón de enviar es ahora el componente <gem-icon-button class="send-button submit"> (con un <button> dentro).
@@ -16,6 +17,7 @@
 
   // Vista previa del adjunto y señales de «subiendo» dentro de ella.
   const PREVIEW = [
+    'form ul[aria-label] > li', // interfaz nueva: lista de archivos adjuntos (independiente del idioma)
     '.attachment-preview-wrapper',
     'uploader-file-preview-container',
     'uploader-file-preview',
@@ -36,12 +38,14 @@
         name: 'Gemini',
         selectors: {
           composer: [
+            '[data-test-id="prompt-input"][contenteditable="true"]',
             'rich-textarea .ql-editor[contenteditable="true"]',
             'div.ql-editor[contenteditable="true"]',
             'div[role="textbox"][contenteditable="true"]',
             'textarea',
           ],
           sendButton: [
+            'button[data-test-id="send-button"]',
             'gem-icon-button.send-button.submit',
             'button.send-button.submit',
             'gem-icon-button.send-button:not(.stop)',
@@ -52,12 +56,14 @@
             'button[aria-label*="Enviar" i]',
           ],
           assistantMessages: [
+            'section[data-test-id="model-response"]',
             'model-response message-content',
             'model-response',
             'message-content',
             '.model-response-text',
           ],
           stopButton: [
+            'button[data-test-id="stop-button"]',
             'gem-icon-button.send-button.stop',
             'button.send-button.stop',
             'button[aria-label*="Stop" i]',
@@ -70,6 +76,12 @@
 
     matches(hostname) {
       return hostname === 'gemini.google.com';
+    }
+
+    /** La interfaz nueva expone el ID del turno en un descendiente del mensaje. */
+    getMessageKey(element, index) {
+      const turn = element.querySelector?.('[data-model-response-turn-id]');
+      return turn?.getAttribute('data-model-response-turn-id') || super.getMessageKey(element, index);
     }
 
     /** Primer botón de «detener» realmente VISIBLE (en Gemini el botón oculto sigue en el DOM). */
