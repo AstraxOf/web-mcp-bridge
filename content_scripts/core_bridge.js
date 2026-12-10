@@ -409,6 +409,7 @@
         : `${userText}\n\n${WMB.reminderLine(state.tools)}`;
       if (await WMB.dom.setText(composer, message, { append: false })) {
         if (full) {
+          adapter.trackInjectedNewChat?.(WMB.dom.getText(composer));
           sessionStorage.setItem(INJECT_KEY, WMB.toolsSignature(state.tools));
           resetTurns();
           state.forceFull = false;

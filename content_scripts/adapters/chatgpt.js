@@ -216,6 +216,40 @@
       super.markActivity();
     }
 
+    /** Solo se recuerda en memoria el texto completo inyectado al enviar desde un chat nuevo. */
+    trackInjectedNewChat(text) {
+      if (location.pathname !== '/' || !/^\[WMB:[^\]]+\]/.test(text)) return;
+      this.sentDraft = { text, sentAt: Date.now(), confirmed: false };
+    }
+
+    /** No borrar un borrador editado, no confirmado, o de otra conversación. */
+    checkSentDraft(messages) {
+      const draft = this.sentDraft;
+      if (!draft) return;
+      if (Date.now() - draft.sentAt > 600_000) { this.sentDraft = null; return; }
+      if (!draft.confirmed && location.pathname !== '/') {
+        const compact = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+        const expected = compact(draft.text);
+        const users = [...document.querySelectorAll(USER_SEL)].filter(inActiveThread);
+        draft.confirmed = users.some((user) => compact(user.textContent).includes(expected)
+          && messages.some((message) => (message.textContent || '').trim()
+            && (user.compareDocumentPosition(message.__raw || message) & Node.DOCUMENT_POSITION_FOLLOWING)));
+      }
+      if (!draft.confirmed || location.pathname !== '/') return;
+      const composer = this.getComposer();
+      if (!composer || !composer.isConnected || WMB.dom.getText(composer) !== draft.text) return;
+      const active = document.activeElement;
+      if (active && active !== document.body && active !== composer && !composer.contains(active)) return;
+      // La comparación y el borrado son síncronos: no borrar cambios del usuario tras una espera.
+      composer.focus();
+      const range = document.createRange();
+      range.selectNodeContents(composer);
+      const selection = getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      if (document.execCommand('delete') && !WMB.dom.getText(composer).trim()) this.sentDraft = null;
+    }
+
     getMessageKey(element, index) {
       return element.getAttribute('data-chatgpt-search-unit-key')
         || element.getAttribute('data-content-search-unit-key')
@@ -281,6 +315,7 @@
         const force = this.forceActive(); // «Reescanear» del usuario
 
         const messages = this.getAssistantMessages();
+        this.checkSentDraft(messages);
         let last = messages.length - 1;
         while (last >= 0 && !(messages[last].textContent || '').trim()) last -= 1;
         for (let i = 0; i < messages.length; i += 1) {
