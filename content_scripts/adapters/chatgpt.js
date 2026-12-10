@@ -21,6 +21,14 @@
   const STUCK_MS = 2500;      // «generando» pegado: se da por terminado tras este tiempo estable
   const POLL_MS = 700;
   const ACTIVE_MS = 180_000;  // una llamada solo es «nueva» si hubo actividad hace menos de esto
+  const SENT_DRAFT_KEY = 'wmb:chatgpt:sent-draft';
+  const SENT_DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
+  const INSTRUCTIONS_MARKER = /^\[WMB:[^\]]+\]/;
+
+  async function draftDigest(text) {
+    const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  }
 
   const BLOCK_TAGS = new Set(['P', 'DIV', 'LI', 'UL', 'OL', 'PRE', 'TR', 'BLOCKQUOTE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'SECTION', 'ARTICLE']);
   const SKIP_TAGS = new Set(['BUTTON', 'SVG', 'STYLE', 'SCRIPT', 'NOSCRIPT']);
@@ -218,26 +226,65 @@
 
     /** Solo se recuerda en memoria el texto completo inyectado al enviar desde un chat nuevo. */
     trackInjectedNewChat(text) {
-      if (location.pathname !== '/' || !/^\[WMB:[^\]]+\]/.test(text)) return;
+      if (location.pathname !== '/' || !INSTRUCTIONS_MARKER.test(text)) return;
       this.sentDraft = { text, sentAt: Date.now(), confirmed: false };
     }
 
     /** No borrar un borrador editado, no confirmado, o de otra conversación. */
-    checkSentDraft(messages) {
+    async checkSentDraft(messages) {
       const draft = this.sentDraft;
-      if (!draft) return;
-      if (Date.now() - draft.sentAt > 600_000) { this.sentDraft = null; return; }
-      if (!draft.confirmed && location.pathname !== '/') {
+      if (draft && Date.now() - draft.sentAt > 600_000) this.sentDraft = null;
+      if (location.pathname !== '/') {
+        if (!this.sentDraft || draft.confirmed) return;
         const compact = (s) => String(s || '').replace(/\s+/g, ' ').trim();
         const expected = compact(draft.text);
         const users = [...document.querySelectorAll(USER_SEL)].filter(inActiveThread);
         draft.confirmed = users.some((user) => compact(user.textContent).includes(expected)
           && messages.some((message) => (message.textContent || '').trim()
             && (user.compareDocumentPosition(message.__raw || message) & Node.DOCUMENT_POSITION_FOLLOWING)));
+        if (draft.confirmed) {
+          try {
+            const digest = await draftDigest(draft.text);
+            if (this.sentDraft === draft) {
+              sessionStorage.setItem(SENT_DRAFT_KEY, JSON.stringify({
+                digest,
+                expiresAt: draft.sentAt + SENT_DRAFT_TTL_MS,
+              }));
+            }
+          } catch { /* Se conserva la protección en memoria. */ }
+        }
+        return;
       }
-      if (!draft.confirmed || location.pathname !== '/') return;
+
+      if (this.checkingStoredDraft) return;
       const composer = this.getComposer();
-      if (!composer || !composer.isConnected || WMB.dom.getText(composer) !== draft.text) return;
+      if (!composer?.isConnected) return;
+      const text = WMB.dom.getText(composer);
+      if (!INSTRUCTIONS_MARKER.test(text)) return;
+      let storedValue;
+      let storedMatches = false;
+      let matches = this.sentDraft?.confirmed && this.sentDraft.text === text;
+      try {
+        storedValue = sessionStorage.getItem(SENT_DRAFT_KEY);
+        const stored = JSON.parse(storedValue);
+        if (stored) {
+          if (!Number.isFinite(stored.expiresAt) || stored.expiresAt <= Date.now()) {
+            sessionStorage.removeItem(SENT_DRAFT_KEY);
+            storedValue = null;
+          } else if (/^[a-f0-9]{64}$/.test(stored.digest)) {
+            this.checkingStoredDraft = true;
+            storedMatches = await draftDigest(text) === stored.digest
+              && stored.expiresAt > Date.now()
+              && sessionStorage.getItem(SENT_DRAFT_KEY) === storedValue;
+            matches = storedMatches || (this.sentDraft === draft && Date.now() - draft?.sentAt <= 600_000 && matches);
+          }
+        }
+      } catch { /* Un registro inválido no autoriza el borrado. */ }
+      finally { this.checkingStoredDraft = false; }
+
+      // Durante el cálculo pueden cambiar la vista, el editor o el texto.
+      if (!matches || location.pathname !== '/' || !composer.isConnected
+          || this.getComposer() !== composer || WMB.dom.getText(composer) !== text) return;
       const active = document.activeElement;
       if (active && active !== document.body && active !== composer && !composer.contains(active)) return;
       // La comparación y el borrado son síncronos: no borrar cambios del usuario tras una espera.
@@ -247,7 +294,12 @@
       const selection = getSelection();
       selection.removeAllRanges();
       selection.addRange(range);
-      if (document.execCommand('delete') && !WMB.dom.getText(composer).trim()) this.sentDraft = null;
+      if (document.execCommand('delete') && !WMB.dom.getText(composer).trim()) {
+        if (this.sentDraft === draft && draft?.text === text) this.sentDraft = null;
+        try {
+          if (storedMatches) sessionStorage.removeItem(SENT_DRAFT_KEY);
+        } catch { /* El editor ya se ha limpiado. */ }
+      }
     }
 
     getMessageKey(element, index) {

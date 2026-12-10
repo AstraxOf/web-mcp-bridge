@@ -3,7 +3,7 @@
 <script src="../content_scripts/utils.js"></script>
 <script src="../content_scripts/adapters/base_adapter.js"></script>
 <script src="../content_scripts/adapters/chatgpt.js"></script>
-<script>
+<script type="module">
 try {
   const check = (v, m) => { if (!v) throw new Error(m); };
   const adapter = WMB.findAdapter('chatgpt.com');
@@ -18,16 +18,17 @@ try {
   const answer = document.createElement('div');
   answer.textContent = 'Answer';
   document.body.append(user, answer);
-  adapter.checkSentDraft([answer]);
+  await adapter.checkSentDraft([answer]);
   check(adapter.sentDraft.confirmed, 'sent message and answer not confirmed');
+  const reloaded = new adapter.constructor();
   history.pushState(null, '', '/');
   composer.focus();
   document.execCommand('insertText', false, text + ' edit');
-  adapter.checkSentDraft([]);
+  await reloaded.checkSentDraft([]);
   check(WMB.dom.getText(composer).includes('edit'), 'edited draft lost');
   document.execCommand('selectAll'); document.execCommand('delete');
   document.execCommand('insertText', false, text);
-  adapter.checkSentDraft([]);
+  await reloaded.checkSentDraft([]);
   check(!WMB.dom.getText(composer).trim(), 'confirmed duplicate was not cleared');
   document.body.dataset.testResult = 'pass';
 } catch (e) { document.body.dataset.testResult = `fail: ${e.message}`; }
