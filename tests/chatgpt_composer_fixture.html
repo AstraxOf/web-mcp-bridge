@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8">
+<div data-message-author-role="assistant"><div class="ProseMirror" contenteditable="true">Response [WMB:test]</div></div>
+<form data-chatgpt-composer><div class="ProseMirror" data-composer-markdown contenteditable="true"><p>Draft</p></div></form>
+<script src="../content_scripts/utils.js"></script>
+<script src="../content_scripts/adapters/base_adapter.js"></script>
+<script src="../content_scripts/adapters/chatgpt.js"></script>
+<script>
+(async () => {
+  const check = (v, m) => { if (!v) throw new Error(m); };
+  const adapter = WMB.findAdapter('chatgpt.com');
+  const response = document.querySelector('[data-message-author-role="assistant"] .ProseMirror');
+  const composer = document.querySelector('[data-composer-markdown]');
+  WMB.buildSystemPrompt = () => '[WMB:test] instructions';
+  WMB.extractMcpCalls = () => [];
+  WMB.waitFor = async (fn) => fn();
+  const hiddenThread = document.createElement('section');
+  hiddenThread.style.display = 'none';
+  const hiddenResponse = document.createElement('div');
+  hiddenResponse.setAttribute('data-message-author-role', 'assistant');
+  hiddenResponse.textContent = 'Old assistant response';
+  const hiddenUser = document.createElement('div');
+  hiddenUser.setAttribute('data-message-author-role', 'user');
+  hiddenUser.textContent = '[WMB:test] old instructions';
+  hiddenThread.append(hiddenUser, hiddenResponse);
+  document.body.prepend(hiddenThread);
+  check(adapter.getAssistantMessages().length === 1, 'hidden assistant response counted');
+  check(adapter.getComposer() === composer, 'wrong editor selected');
+  check(!adapter.hasInstructions('test'), 'assistant text treated as sent instructions');
+  const result = await adapter.injectSystemPrompt([]);
+  check(result.ok && composer.textContent.includes('[WMB:test] instructions'), 'injection failed');
+  check(composer.textContent.includes('Draft'), 'existing draft lost');
+  check(response.textContent === 'Response [WMB:test]', 'response editor changed');
+  check(adapter.hasInstructions('test'), 'composer instructions not detected');
+  composer.textContent = '';
+  const user = document.createElement('div');
+  user.setAttribute('data-message-author-role', 'user');
+  user.textContent = '[WMB:test] instructions';
+  document.body.append(user);
+  check(adapter.hasInstructions('test'), 'sent user instructions not detected');
+  user.remove();
+  composer.closest('form').remove();
+  check(adapter.getComposer() === null, 'response editor selected when composer missing');
+  check(!(await adapter.injectSystemPrompt([])).ok, 'injection should fail without composer');
+  check(response.textContent === 'Response [WMB:test]', 'response editor changed without composer');
+  document.body.dataset.testResult = 'pass';
+})().catch((e) => { document.body.dataset.testResult = `fail: ${e.message}`; });
+</script>

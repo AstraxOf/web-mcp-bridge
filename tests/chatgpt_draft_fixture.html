@@ -1,0 +1,35 @@
+<!doctype html><meta charset="utf-8">
+<form data-chatgpt-composer><div data-composer-markdown contenteditable="true"></div></form>
+<script src="../content_scripts/utils.js"></script>
+<script src="../content_scripts/adapters/base_adapter.js"></script>
+<script src="../content_scripts/adapters/chatgpt.js"></script>
+<script type="module">
+try {
+  const check = (v, m) => { if (!v) throw new Error(m); };
+  const adapter = WMB.findAdapter('chatgpt.com');
+  const composer = document.querySelector('[data-composer-markdown]');
+  const text = '[WMB:test] Instructions. User request: hello';
+  history.replaceState(null, '', '/');
+  adapter.trackInjectedNewChat(text);
+  history.pushState(null, '', '/c/test');
+  const user = document.createElement('div');
+  user.setAttribute('data-message-author-role', 'user');
+  user.textContent = text;
+  const answer = document.createElement('div');
+  answer.textContent = 'Answer';
+  document.body.append(user, answer);
+  await adapter.checkSentDraft([answer]);
+  check(adapter.sentDraft.confirmed, 'sent message and answer not confirmed');
+  const reloaded = new adapter.constructor();
+  history.pushState(null, '', '/');
+  composer.focus();
+  document.execCommand('insertText', false, text + ' edit');
+  await reloaded.checkSentDraft([]);
+  check(WMB.dom.getText(composer).includes('edit'), 'edited draft lost');
+  document.execCommand('selectAll'); document.execCommand('delete');
+  document.execCommand('insertText', false, text);
+  await reloaded.checkSentDraft([]);
+  check(!WMB.dom.getText(composer).trim(), 'confirmed duplicate was not cleared');
+  document.body.dataset.testResult = 'pass';
+} catch (e) { document.body.dataset.testResult = `fail: ${e.message}`; }
+</script>

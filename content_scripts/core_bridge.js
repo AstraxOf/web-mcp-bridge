@@ -96,7 +96,7 @@
   adapter.debug = (kind, message) => widget.log(kind, message);
 
   function injectionStatus() {
-    if (document.body.textContent.includes(`[WMB:${WMB.toolsSignature(state.tools)}]`)) return 'ok';
+    if (hasInstructions()) return 'ok';
     return sessionStorage.getItem(INJECT_KEY) ? 'stale' : 'none';
   }
 
@@ -374,7 +374,7 @@
   let injecting = false;
 
   /** ¿Ya están las instrucciones (con las herramientas actuales) en esta conversación? */
-  const hasInstructions = () => document.body.textContent.includes(`[WMB:${WMB.toolsSignature(state.tools)}]`);
+  function hasInstructions() { return adapter.hasInstructions(WMB.toolsSignature(state.tools)); }
 
   /**
    * Intercepta el envío del usuario (Enter o botón) y le añade, según el caso:
@@ -409,6 +409,7 @@
         : `${userText}\n\n${WMB.reminderLine(state.tools)}`;
       if (await WMB.dom.setText(composer, message, { append: false })) {
         if (full) {
+          adapter.trackInjectedNewChat?.(WMB.dom.getText(composer));
           sessionStorage.setItem(INJECT_KEY, WMB.toolsSignature(state.tools));
           resetTurns();
           state.forceFull = false;

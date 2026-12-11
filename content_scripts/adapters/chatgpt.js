@@ -21,6 +21,14 @@
   const STUCK_MS = 2500;      // «generando» pegado: se da por terminado tras este tiempo estable
   const POLL_MS = 700;
   const ACTIVE_MS = 180_000;  // una llamada solo es «nueva» si hubo actividad hace menos de esto
+  const SENT_DRAFT_KEY = 'wmb:chatgpt:sent-draft';
+  const SENT_DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
+  const INSTRUCTIONS_MARKER = /^\[WMB:[^\]]+\]/;
+
+  async function draftDigest(text) {
+    const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  }
 
   const BLOCK_TAGS = new Set(['P', 'DIV', 'LI', 'UL', 'OL', 'PRE', 'TR', 'BLOCKQUOTE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'SECTION', 'ARTICLE']);
   const SKIP_TAGS = new Set(['BUTTON', 'SVG', 'STYLE', 'SCRIPT', 'NOSCRIPT']);
@@ -149,6 +157,15 @@
 
   const inDocumentOrder = (a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
 
+  // ChatGPT mantiene conversaciones anteriores montadas dentro de contenedores display:none.
+  // No dependemos del tamaño: una pestaña en segundo plano también debe seguir funcionando.
+  function inActiveThread(element) {
+    for (let node = element; node; node = node.parentElement) {
+      if (getComputedStyle(node).display === 'none') return false;
+    }
+    return true;
+  }
+
   class ChatGPTAdapter extends WMB.BaseAdapter {
 
     constructor() {
@@ -158,11 +175,10 @@
         selectors: {
           composer: [
             '#prompt-textarea',
-            'div.ProseMirror[contenteditable="true"]',
-            'form div[contenteditable="true"]',
+            'form div[data-composer-markdown][contenteditable="true"]',
+            'form[data-chatgpt-composer] div[contenteditable="true"]',
             'textarea[name="prompt-textarea"]',
             'textarea[data-id="root"]',
-            'form textarea',
           ],
           sendButton: [
             'button[data-testid="send-button"]',
@@ -191,8 +207,99 @@
       });
     }
 
+    hasInstructions(signature) {
+      const marker = `[WMB:${signature}]`;
+      const composer = this.getComposer();
+      return Boolean((composer && WMB.dom.getText(composer).includes(marker))
+        || [...document.querySelectorAll(USER_SEL)].some((el) => inActiveThread(el) && el.textContent.includes(marker)));
+    }
+
     matches(hostname) {
       return hostname === 'chatgpt.com' || hostname.endsWith('.chatgpt.com') || hostname === 'chat.openai.com';
+    }
+
+    markActivity() {
+      // Sincronizar la navegación antes de registrar el envío evita borrar la actividad en el siguiente análisis.
+      this.syncConversation?.();
+      super.markActivity();
+    }
+
+    /** Solo se recuerda en memoria el texto completo inyectado al enviar desde un chat nuevo. */
+    trackInjectedNewChat(text) {
+      if (location.pathname !== '/' || !INSTRUCTIONS_MARKER.test(text)) return;
+      this.sentDraft = { text, sentAt: Date.now(), confirmed: false };
+    }
+
+    /** No borrar un borrador editado, no confirmado, o de otra conversación. */
+    async checkSentDraft(messages) {
+      const draft = this.sentDraft;
+      if (draft && Date.now() - draft.sentAt > 600_000) this.sentDraft = null;
+      if (location.pathname !== '/') {
+        if (!this.sentDraft || draft.confirmed) return;
+        const compact = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+        const expected = compact(draft.text);
+        const users = [...document.querySelectorAll(USER_SEL)].filter(inActiveThread);
+        draft.confirmed = users.some((user) => compact(user.textContent).includes(expected)
+          && messages.some((message) => (message.textContent || '').trim()
+            && (user.compareDocumentPosition(message.__raw || message) & Node.DOCUMENT_POSITION_FOLLOWING)));
+        if (draft.confirmed) {
+          try {
+            const digest = await draftDigest(draft.text);
+            if (this.sentDraft === draft) {
+              sessionStorage.setItem(SENT_DRAFT_KEY, JSON.stringify({
+                digest,
+                expiresAt: draft.sentAt + SENT_DRAFT_TTL_MS,
+              }));
+            }
+          } catch { /* Se conserva la protección en memoria. */ }
+        }
+        return;
+      }
+
+      if (this.checkingStoredDraft) return;
+      const composer = this.getComposer();
+      if (!composer?.isConnected) return;
+      const text = WMB.dom.getText(composer);
+      if (!INSTRUCTIONS_MARKER.test(text)) return;
+      let storedValue;
+      let storedMatches = false;
+      let matches = this.sentDraft?.confirmed && this.sentDraft.text === text;
+      try {
+        storedValue = sessionStorage.getItem(SENT_DRAFT_KEY);
+        const stored = JSON.parse(storedValue);
+        if (stored) {
+          if (!Number.isFinite(stored.expiresAt) || stored.expiresAt <= Date.now()) {
+            sessionStorage.removeItem(SENT_DRAFT_KEY);
+            storedValue = null;
+          } else if (/^[a-f0-9]{64}$/.test(stored.digest)) {
+            this.checkingStoredDraft = true;
+            storedMatches = await draftDigest(text) === stored.digest
+              && stored.expiresAt > Date.now()
+              && sessionStorage.getItem(SENT_DRAFT_KEY) === storedValue;
+            matches = storedMatches || (this.sentDraft === draft && Date.now() - draft?.sentAt <= 600_000 && matches);
+          }
+        }
+      } catch { /* Un registro inválido no autoriza el borrado. */ }
+      finally { this.checkingStoredDraft = false; }
+
+      // Durante el cálculo pueden cambiar la vista, el editor o el texto.
+      if (!matches || location.pathname !== '/' || !composer.isConnected
+          || this.getComposer() !== composer || WMB.dom.getText(composer) !== text) return;
+      const active = document.activeElement;
+      if (active && active !== document.body && active !== composer && !composer.contains(active)) return;
+      // La comparación y el borrado son síncronos: no borrar cambios del usuario tras una espera.
+      composer.focus();
+      const range = document.createRange();
+      range.selectNodeContents(composer);
+      const selection = getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      if (document.execCommand('delete') && !WMB.dom.getText(composer).trim()) {
+        if (this.sentDraft === draft && draft?.text === text) this.sentDraft = null;
+        try {
+          if (storedMatches) sessionStorage.removeItem(SENT_DRAFT_KEY);
+        } catch { /* El editor ya se ha limpiado. */ }
+      }
     }
 
     getMessageKey(element, index) {
@@ -216,6 +323,7 @@
 
       const all = [...known, ...extras];
       const list = all
+        .filter(inActiveThread)
         .filter((el) => !all.some((other) => other !== el && other.contains(el)))
         .sort(inDocumentOrder)
         .map(wrap);
@@ -237,16 +345,20 @@
       const convOf = () => (location.pathname.match(/\/c\/([^/?#]+)/) || [])[1] || null;
       let conv = convOf();
 
-      const scan = () => {
-        const now = Date.now();
-
-        // Cambio de conversación (a otra o a «chat nuevo»): se empieza de cero. Un chat nuevo que recibe su URL
-        // (/ → /c/<id>) NO cuenta como cambio.
+      // Cambio de conversación (a otra o a «chat nuevo»): se empieza de cero. Un chat nuevo que recibe su URL
+      // (/ → /c/<id>) NO cuenta como cambio.
+      const syncConversation = () => {
         const nowConv = convOf();
         if (nowConv !== conv) {
           if (conv !== null && !conv.startsWith('local-chatgpt')) { done.clear(); this.lastActivity = 0; lastDone = ''; }
           conv = nowConv;
         }
+      };
+      this.syncConversation = syncConversation;
+
+      const scan = () => {
+        const now = Date.now();
+        syncConversation();
 
         const streaming = this.isStreaming();
         if (streaming) this.lastActivity = now;
@@ -255,6 +367,7 @@
         const force = this.forceActive(); // «Reescanear» del usuario
 
         const messages = this.getAssistantMessages();
+        this.checkSentDraft(messages);
         let last = messages.length - 1;
         while (last >= 0 && !(messages[last].textContent || '').trim()) last -= 1;
         for (let i = 0; i < messages.length; i += 1) {
@@ -315,6 +428,7 @@
 
       return () => {
         alive = false;
+        if (this.syncConversation === syncConversation) this.syncConversation = null;
         observer.disconnect();
         document.removeEventListener('visibilitychange', wake);
         window.removeEventListener('focus', wake);
