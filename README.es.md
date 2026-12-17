@@ -111,6 +111,8 @@ No necesitas terminal para el día a día. En el popup, tarjeta **Puente**:
 
 > 💡 **Interruptor de arriba vs. «Apagar puente».** El interruptor grande de la cabecera solo hace que la *extensión* deje de actuar (el icono muestra `OFF`). «Apagar puente» cierra el *programa* de tu PC.
 
+> ⌨️ **Atajo de teclado:** **Ctrl+Shift+Y** (**⌘⇧Y** en macOS) enciende o apaga toda la extensión desde cualquier pestaña, igual que el interruptor de la cabecera (no apaga el programa del puente). Puedes cambiarlo en `chrome://extensions/shortcuts`.
+
 Si el botón **Iniciar/Apagar** aparece desactivado, es que falta el lanzador: haz doble clic en `server/install.cmd`.
 
 ## 💬 Tu primera vez (60 segundos)

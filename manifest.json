@@ -17,6 +17,15 @@
       "48": "icons/icon48.png"
     }
   },
+  "commands": {
+    "toggle-bridge": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+Y",
+        "mac": "Command+Shift+Y"
+      },
+      "description": "Turn the whole Web MCP Bridge on or off"
+    }
+  },
   "permissions": ["storage", "alarms", "notifications", "scripting"],
   "host_permissions": [
     "https://chatgpt.com/*",

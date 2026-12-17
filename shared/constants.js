@@ -76,6 +76,9 @@ export const DEFAULT_SETTINGS = {
 /** Límites del tiempo de respuesta configurable (ms). */
 export const RESPONSE_DELAY_MAX_MS = 60_000;
 
+/** Comando de teclado (manifest.json › commands) que enciende o apaga todo el bridge. */
+export const TOGGLE_BRIDGE_COMMAND = 'toggle-bridge';
+
 /** Puerto del lanzador (start_bridge_loop.pyw): enciende, apaga y reinicia el puente. */
 export const DEFAULT_LAUNCHER_PORT = 8098;
 
