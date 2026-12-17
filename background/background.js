@@ -13,6 +13,7 @@ import {
   CALL_TIMEOUT_MS, HISTORY_LIMIT, SUPPORTED_URL_PATTERNS, PERMISSIONS, RESPONSE_DELAY_MAX_MS,
   NOTICES_URL, NOTICES_EVERY_MS, NOTICES_RETRY_MS, NOTICES_MAX_BYTES,
   UPDATE_API_URL, UPDATE_EVERY_MS, UPDATE_RETRY_MS, UPDATE_MAX_BYTES, UPDATE_APPLY_TIMEOUT_MS, UPDATE_RELOAD_DELAY_MS,
+  TOGGLE_BRIDGE_COMMAND,
 } from '../shared/constants.js';
 import { compareVersions, normalizeFeed, publicNotices, mergeFeed, safeLink } from './notices.js';
 import { parseRelease, shouldAutoApply, publicUpdate, isNewer } from './updater.js';
@@ -179,7 +180,7 @@ async function discoverServers(force = false) {
     const kept = servers.filter((x) => !(x.auto && !listed.has(x.url)));
     if (kept.length !== servers.length) changed = true;
     if (dismissed.length !== (store[KEYS.dismissed] ?? []).length) await chrome.storage.local.set({ [KEYS.dismissed]: dismissed });
-    if (changed) { await saveServers(kept); await reconcile(); scheduleBroadcast(); }
+    if (changed) { await saveServers(kept); await reconcileNow(); scheduleBroadcast(); }
     return { ok: true, changed, added, total: list.length };
   });
 }
@@ -204,7 +205,8 @@ async function updateBadge(enabled) {
   await chrome.action.setBadgeText({ text: !enabled ? 'OFF' : (unread ? (unread > 9 ? '9+' : String(unread)) : '') });
   await chrome.action.setBadgeBackgroundColor({ color: !enabled ? '#8a8078' : '#c9803a' });
 }
-async function reconcile() {
+/** Alinea las conexiones con el estado ya cargado. Debe llamarse con el candado tomado (o desde reconcile). */
+async function reconcileNow() {
   const { servers, settings } = await loadState();
   updateBadge(settings.bridgeEnabled).catch(() => {});
   // Con el bridge apagado no se mantiene ninguna conexión.
@@ -228,6 +230,9 @@ async function reconcile() {
     }
   }
 }
+
+/** Serializa la reconciliación con las mutaciones: el atajo o el popup no pueden ser pisados por un estado viejo. */
+const reconcile = () => withLock(reconcileNow);
 
 // ───────────────────────── Consultas ─────────────────────────
 
@@ -353,7 +358,7 @@ function validateUrl(raw) {
 const mutate = (fn) => withLock(async () => {
   const { servers, settings } = await loadState();
   const result = await fn(servers, settings);
-  await reconcile();
+  await reconcileNow();
   scheduleBroadcast();
   return result ?? { ok: true };
 });
@@ -429,6 +434,20 @@ const mutations = {
     if (clean.language) globalThis.WMB.i18n.setLang(clean.language);
   }),
 };
+
+/** Atajo de teclado: invierte el interruptor general (igual que el de la cabecera del popup). */
+async function toggleBridgeEnabled() {
+  return mutate(async (_servers, settings) => {
+    const bridgeEnabled = !settings.bridgeEnabled;
+    await chrome.storage.local.set({ [KEYS.settings]: { ...settings, bridgeEnabled } });
+    return { ok: true, bridgeEnabled };
+  });
+}
+
+chrome.commands?.onCommand?.addListener((command) => {
+  if (command !== TOGGLE_BRIDGE_COMMAND) return;
+  return toggleBridgeEnabled().catch((err) => console.error('[WMB] toggle command', err?.message ?? err));
+});
 
 // ───────────────────────── Router de mensajes ─────────────────────────
 

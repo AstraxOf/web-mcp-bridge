@@ -176,6 +176,10 @@ select[data-perm="deny"] { border-color: color-mix(in srgb, var(--bad) 55%, var(
 .setting + .setting, .setting + .foot-row { border-top: 1px solid var(--line); }
 .setting .txt { min-width: 0; }
 .setting .txt small, .setting.column small { display: block; color: var(--muted); margin-top: 2px; }
+.setting.shortcut-setting { align-items: center; cursor: default; }
+.setting.shortcut-setting .txt { flex: 1; }
+.kbd { flex: none; padding: 3px 8px; border-radius: 7px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font: 11.5px/1.4 ui-monospace, Consolas, monospace; white-space: nowrap; }
+.kbd.unset { color: var(--muted); font: inherit; font-size: 12px; }
 .setting.column { flex-direction: column; gap: 2px; cursor: default; }
 .setting.column input { margin-top: 10px; width: 120px; padding: 7px 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--surface-2); }
 #tab-settings .foot-row { margin-top: 0; padding: 12px 0; }

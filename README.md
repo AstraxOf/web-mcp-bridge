@@ -112,6 +112,8 @@ No terminal needed for everyday use. In the popup, **bridge** card:
 
 > 💡 **Header switch vs. “Stop”.** The big switch in the header only makes the *extension* stop acting (the icon shows `OFF`). “Stop” closes the *program* on your PC.
 
+> ⌨️ **Keyboard shortcut:** **Ctrl+Shift+Y** (**⌘⇧Y** on macOS) turns the whole extension on or off from any tab, just like the header switch (it doesn't stop the bridge program). You can change it at `chrome://extensions/shortcuts`.
+
 If **Start/Stop** is greyed out, the launcher is missing: double-click `server/install.cmd`.
 
 ## 💬 Your first time (60 seconds)

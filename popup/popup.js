@@ -5,7 +5,7 @@
  * se les da permiso y se prueban. Desde el panel se puede abrir ese archivo y reiniciar el puente.
  * Las tarjetas se reutilizan entre refrescos (no se recrean), así las transiciones se animan en lugar de saltar.
  */
-import { MAX_ACTIVE_SERVERS, RECOMMENDED_ACTIVE_SERVERS, PERMISSIONS, DEMO_SERVER } from '../shared/constants.js';
+import { MAX_ACTIVE_SERVERS, RECOMMENDED_ACTIVE_SERVERS, PERMISSIONS, DEMO_SERVER, TOGGLE_BRIDGE_COMMAND } from '../shared/constants.js';
 
 const WMB = globalThis.WMB; // shared/i18n.js (script clásico que se carga antes que este módulo)
 const t = (key, vars) => WMB.t(key, vars);
@@ -608,6 +608,38 @@ $('#open-guide').addEventListener('click', () => { chrome.tabs.create({ url: chr
 
 $('#master').addEventListener('change', guard((e) => api('UPDATE_SETTINGS', { settings: { bridgeEnabled: e.target.checked } })));
 
+// ───────────────────────── Atajo de teclado ─────────────────────────
+
+let toggleShortcut = '';
+
+function renderShortcut() {
+  const kbd = $('#toggle-shortcut');
+  kbd.textContent = toggleShortcut || t('p.set.shortcutNone');
+  kbd.classList.toggle('unset', !toggleShortcut);
+  const master = $('#master')?.closest('label');
+  if (master) master.title = toggleShortcut ? `${t('p.master.title')} (${toggleShortcut})` : t('p.master.title');
+}
+
+async function loadShortcut() {
+  try {
+    const commands = await chrome.commands?.getAll?.() ?? [];
+    toggleShortcut = commands.find((command) => command.name === TOGGLE_BRIDGE_COMMAND)?.shortcut ?? '';
+  } catch {
+    toggleShortcut = '';
+  }
+  renderShortcut();
+}
+
+$('#change-shortcut').addEventListener('click', async () => {
+  const browser = /\bEdg\//.test(navigator.userAgent) ? 'edge' : 'chrome';
+  try {
+    await chrome.tabs.create({ url: `${browser}://extensions/shortcuts` });
+    window.close();
+  } catch {
+    toast(t('p.set.shortcutFail'));
+  }
+});
+
 /** Idioma y tema se aplican al instante (sin esperar al service worker) y luego se guardan. */
 async function chooseLanguage(code) {
   WMB.i18n.setLang(code);
@@ -688,6 +720,7 @@ let lastLang = '';
 /** Pinta los textos estáticos del HTML en el idioma activo y recoloca la tinta de las pestañas. */
 function applyStatic() {
   WMB.i18n.apply();
+  renderShortcut();
   const label = (btn, text) => { if (!btn.disabled || !btn.classList.contains('busy')) setLabel(btn, text); };
   if (!togglingBridge) label($('#toggle-bridge'), t(latest?.bridge?.online ? 'p.bridge.stop' : 'p.bridge.start'));
   if (!restarting) label($('#restart-bridge'), t(latest?.bridge?.online ? 'p.bridge.restart' : 'p.bridge.startRestart'));
@@ -721,5 +754,6 @@ async function refresh(force = false) {
 }
 
 applyStatic();
+loadShortcut();
 refresh(true);
 setInterval(refresh, 1500);

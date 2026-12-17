@@ -1,11 +1,13 @@
 // Pruebas del service worker (permisos, MCP por defecto, migración) con la API de Chrome simulada.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 // ───────── Mocks de chrome.* y WebSocket ─────────
 const store = {};
 const focusLog = [];
 let onMessage;
 let installed;
+let onCommand;
 globalThis.chrome = {
   storage: { local: {
     get: async (keys) => Object.fromEntries([].concat(keys).filter((k) => k in store).map((k) => [k, structuredClone(store[k])])),
@@ -15,6 +17,7 @@ globalThis.chrome = {
   runtime: { onMessage: { addListener: (fn) => { onMessage = fn; } }, onInstalled: { addListener: (fn) => { installed = fn; } }, getManifest: () => ({ version: '99.0.0' }) },
   action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {} },
   alarms: { create() {}, onAlarm: { addListener() {} } },
+  commands: { onCommand: { addListener: (fn) => { onCommand = fn; } } },
   tabs: {
     query: async () => [{ id: 7, windowId: 70 }], sendMessage: async () => {},
     update: async (tabId, props) => { focusLog.push(['tab', tabId, props.active]); },
@@ -73,6 +76,28 @@ const same = await call({ type: 'GET_ACTIVE_TOOLS', since: tools.sig });
 assert.equal(same.unchanged, true);
 assert.equal(same.tools, undefined);
 assert.equal((await call({ type: 'GET_ACTIVE_TOOLS', since: 'otra' })).tools.length, 1);
+
+// 3c) Atajo de teclado: apaga y enciende todo el bridge (mismo interruptor general del popup)
+const manifest = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'));
+assert.ok(manifest.commands?.['toggle-bridge']?.suggested_key?.default, 'el atajo debe estar declarado en manifest.json');
+assert.equal(typeof onCommand, 'function');
+await onCommand('unknown-command');
+assert.equal((await call({ type: 'GET_STATE' })).settings.bridgeEnabled, true, 'un comando desconocido no cambia nada');
+await onCommand('toggle-bridge');
+state = await call({ type: 'GET_STATE' });
+assert.equal(state.settings.bridgeEnabled, false);
+tools = await call({ type: 'GET_ACTIVE_TOOLS' });
+assert.equal(tools.disabled, true);
+assert.equal(tools.tools.length, 0);
+const blocked = await call({ type: 'CALL_TOOL', server: 'astrax_mcp', name: 'astrax_ver_pantalla', arguments: {} });
+assert.equal(blocked.ok, false);
+assert.match(blocked.error, /turned off/);
+await onCommand('toggle-bridge');
+state = await call({ type: 'GET_STATE' });
+assert.equal(state.settings.bridgeEnabled, true);
+await new Promise((r) => setTimeout(r, 300));
+assert.equal((await call({ type: 'GET_ACTIVE_TOOLS' })).tools.length, 1);
+
 let res = await call({ type: 'CALL_TOOL', server: 'astrax_mcp', name: 'astrax_ver_pantalla', arguments: {} });
 assert.equal(res.result.content[0].type, 'image');
 assert.equal(res.result.content[0].data, 'QUJD');
