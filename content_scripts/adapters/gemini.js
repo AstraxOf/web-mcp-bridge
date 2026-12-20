@@ -74,6 +74,41 @@
       return turn?.getAttribute('data-model-response-turn-id') || super.getMessageKey(element, index);
     }
 
+    /**
+     * Visor de JSON/YAML de Gemini (dic. 2026). Tiene dos vistas: «Tree» (`data-mode="view"`, texto de árbol con
+     * «content_copyCopy path…» imposible de interpretar) y «Código» (`data-mode="code"`, el JSON real).
+     * Estructura: `[data-testid="json-yaml-tree-view"] [data-testid="code-block-header-mode-toggle"] [role="tab"]`;
+     * la 1.ª pestaña es el árbol y la 2.ª el código (independiente del idioma). Si el último mensaje está en árbol,
+     * se pulsa «Código» solo; el cambio del DOM dispara el reescaneo.
+     */
+    #switchToCodeView(element) {
+      if (!element?.querySelectorAll) return;
+      const toggles = element.querySelectorAll('[data-testid="code-block-header-mode-toggle"]');
+      if (!toggles.length) return;
+      const messages = this.getAssistantMessages();
+      if (messages[messages.length - 1] !== element) return; // solo la respuesta en curso, nunca el historial
+      for (const toggle of toggles) {
+        const tabs = toggle.querySelectorAll('[role="tab"]');
+        if (tabs.length < 2) continue;
+        const inTree = tabs[0].getAttribute('aria-selected') === 'true' && tabs[1].getAttribute('aria-selected') !== 'true';
+        if (!inTree) continue;
+        const state = this.#toggleTries.get(toggle) || { count: 0, at: 0 };
+        const now = Date.now();
+        if (state.count >= 4 || now - state.at < 700) continue;
+        state.count += 1; state.at = now;
+        this.#toggleTries.set(toggle, state);
+        log('el JSON está en vista «Tree»: se cambia a «Código»');
+        try { tabs[1].click(); } catch (error) { log('no se pudo cambiar a «Código»', error); }
+      }
+    }
+
+    #toggleTries = new WeakMap();
+
+    /** Texto del mensaje: antes de leerlo, pasa el visor JSON de árbol a código. */
+    messageText(element) {
+      this.#switchToCodeView(element);
+      return element?.textContent || '';
+    }
     #composerScopes() {
       const composer = this.getComposer();
       if (!composer) return [];

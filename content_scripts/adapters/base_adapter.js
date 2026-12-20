@@ -136,8 +136,8 @@
         if (!messages.length) return;
 
         let last = -1;
-        for (let i = messages.length - 1; i >= 0 && last < 0; i -= 1) if ((messages[i].textContent || '').trim()) last = i;
-        const text = last >= 0 ? messages[last].textContent : '';
+        for (let i = messages.length - 1; i >= 0 && last < 0; i -= 1) if ((this.messageText(messages[i]) || '').trim()) last = i;
+        const text = last >= 0 ? this.messageText(messages[last]) : '';
         if (text !== lastText) { lastText = text; stableSince = now; this.awaitingSince = 0; } // llegó contenido nuevo
 
         // Con «generando» activo se espera, salvo que el texto lleve un rato estable (indicador pegado).
@@ -160,7 +160,7 @@
         const indexes = baseline ? messages.map((_, i) => i) : (last >= 0 ? [last] : []);
         for (const i of indexes) {
           const element = messages[i];
-          const calls = WMB.extractMcpCalls(i === last ? text : element.textContent || '');
+          const calls = WMB.extractMcpCalls(i === last ? text : this.messageText(element) || '');
           calls.forEach((call, n) => {
             if (!baseline && !this.#isFresh(messages, text)) { this.debug?.('err', tr('ad.sameMsg')); return; }
             let id = `${this.getMessageKey(element, i)}#${n}:${WMB.hash(JSON.stringify(call))}`;
@@ -377,7 +377,7 @@
     #snapshot() {
       const messages = this.getAssistantMessages();
       return { path: location.pathname, allowNavigation: this.freshChat, entries: messages.map((el, i) => ({
-        key: this.getMessageKey(el, i), text: (el.textContent || '').trim(),
+        key: this.getMessageKey(el, i), text: (this.messageText(el) || '').trim(),
       })) };
     }
 
@@ -387,7 +387,7 @@
       if (snapshot.path !== location.pathname && !snapshot.allowNavigation) return false;
       const i = messages.length - 1;
       if (i < 0) return false;
-      const text = (messages[i].textContent || '').trim();
+      const text = (this.messageText(messages[i]) || '').trim();
       if (!text) return false;
       const key = this.getMessageKey(messages[i], i);
       const previous = snapshot.entries.find((entry) => entry.key === key);
@@ -405,13 +405,16 @@
       if (index !== detected.responseIndex || index < 0) return false;
       const current = messages[index];
       return this.getMessageKey(current, index) === this.getMessageKey(detected.element, index)
-        && current.textContent === detected.responseText;
+        && this.messageText(current) === detected.responseText;
     }
+
+    /** Texto de un mensaje del asistente. Los adaptadores pueden sobrescribirlo (p. ej. Gemini con su visor JSON). */
+    messageText(element) { return element?.textContent || ''; }
 
     /** Texto del ultimo mensaje del asistente con contenido. */
     getLastText() {
       const messages = this.getAssistantMessages();
-      for (let i = messages.length - 1; i >= 0; i -= 1) if ((messages[i].textContent || '').trim()) return messages[i].textContent;
+      for (let i = messages.length - 1; i >= 0; i -= 1) if ((this.messageText(messages[i]) || '').trim()) return this.messageText(messages[i]);
       return '';
     }
 
