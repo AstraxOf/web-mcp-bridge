@@ -1,6 +1,26 @@
 {
   "notices": [
     {
+      "id": "2026-12-v1.8.3-en",
+      "title": "Web MCP Bridge 1.8.3",
+      "url": "https://github.com/AstraxOf/web-mcp-bridge/releases/tag/v1.8.3",
+      "level": "update",
+      "date": "2026-12-19",
+      "expires": "2027-03-19",
+      "maxVersion": "1.8.2",
+      "message": "Gemini answers shown in Tree view are read again, so you no longer have to switch to the Code tab by hand. New: Ctrl+Shift+Y turns the whole extension on or off (PR #13, thanks Adiker). Installs by itself if automatic updates are on."
+    },
+    {
+      "id": "2026-12-v1.8.3-es",
+      "title": "Web MCP Bridge 1.8.3",
+      "url": "https://github.com/AstraxOf/web-mcp-bridge/releases/tag/v1.8.3",
+      "level": "update",
+      "date": "2026-12-19",
+      "expires": "2027-03-19",
+      "maxVersion": "1.8.2",
+      "message": "Las respuestas de Gemini en vista Tree vuelven a leerse, ya no hace falta cambiar a la pestaña Código a mano. Nuevo: Ctrl+Shift+Y enciende o apaga toda la extensión (PR #13, gracias Adiker). Se instala solo si tienes activadas las actualizaciones automáticas."
+    },
+    {
       "id": "2026-12-v1.8.2-en",
       "title": "Web MCP Bridge 1.8.2",
       "url": "https://github.com/AstraxOf/web-mcp-bridge/releases/tag/v1.8.2",
