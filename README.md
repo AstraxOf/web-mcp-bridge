@@ -37,8 +37,6 @@
 > [!IMPORTANT]
 > Only connect MCP servers you trust. A tool with filesystem access can read whatever you allow it to.
 
-**Jump to:** [Install](#-step-by-step-installation) · [First use](#-your-first-time-60-seconds) · [Add my MCPs](#-add-your-own-mcp-servers) · [Troubleshooting](#-something-not-working)
-
 ## 🧩 How it works (in 20 seconds)
 
 Two pieces work together:
@@ -149,13 +147,7 @@ Your servers are defined in **`server/servers.json`** (created automatically on 
 
 ## 🔄 Automatic updates (v1.8.1+)
 
-Chrome doesn't update unpacked extensions by itself, so Web MCP Bridge does it for you: every 30 minutes it checks the [latest release](https://github.com/AstraxOf/web-mcp-bridge/releases/latest) and, if there is a newer one, asks the launcher to install it and reloads itself.
-
-- It installs on its own when **Update automatically** is on, the launcher is running and no MCP call is in progress. Otherwise it warns you once and the popup offers **Update now**.
-- Press **Check for updates** in the popup whenever you want to look for one right away.
-- Safe by design: the launcher validates the whole zip before touching anything, keeps a copy of what it replaces in `.update_backup/` and restores it if something fails. It never touches your `server/servers.json`, your logs or `.git`.
-- A folder that is a git clone is left alone: update that one with `git pull`.
-- **The first time**, update by hand to 1.8.1 (download the zip from [Releases](https://github.com/AstraxOf/web-mcp-bridge/releases) and restart the launcher). From then on, new versions arrive by themselves.
+Every 30 minutes the extension checks the [latest release](https://github.com/AstraxOf/web-mcp-bridge/releases/latest) and, if there is a newer one, asks the launcher to install it and reloads itself. It only installs when **Update automatically** is on, the launcher is running and no MCP call is in progress; otherwise the popup offers **Update now**. You can also press **Check for updates** any time. A folder that is a git clone is left alone: use `git pull` there.
 
 ## 🩺 Something not working?
 
@@ -183,25 +175,6 @@ Still stuck? Tell us in the [Telegram channel](https://t.me/AstraxMCP) or open a
 | ![DeepSeek](https://img.shields.io/badge/DeepSeek-4D6BFE?style=for-the-badge) | ✅ Supported | `adapters/deepseek.js` |
 | ![Perplexity](https://img.shields.io/badge/Perplexity-1FB8CD?style=for-the-badge&logo=perplexity&logoColor=white) · ![Le Chat](https://img.shields.io/badge/Le%20Chat-FA520F?style=for-the-badge&logo=mistralai&logoColor=white) | 🗺️ Roadmap | [Contribute](CONTRIBUTING.md) |
 
-## ✨ Skills at a glance
-
-| | Skill | What it does |
-|---|---|---|
-| ![multi](https://img.shields.io/badge/Multi--MCP-0f766e?style=flat-square) | **Context control** | Register many servers, **1 active by default** (up to **5**). Only active servers' tools reach the model; the popup shows the approximate token cost. |
-| ![perms](https://img.shields.io/badge/Permissions-dc2626?style=flat-square) | **Per-MCP permissions** | 3-state selector — *Allow always* · *Ask every time* · *Don't allow* — global and per server, in the popup and the in-page panel. |
-| ![files](https://img.shields.io/badge/Attachments-7c3aed?style=flat-square) | **Nothing is dropped** | Images, audio and binary resources are attached to the chat as real files; long text is attached in full instead of truncated. |
-| ![empty](https://img.shields.io/badge/Ships%20empty-475569?style=flat-square) | **No preinstalled MCP** | Add your own, or the bundled demo server with one click. |
-| ![bg](https://img.shields.io/badge/Background--tab%20safe-0891b2?style=flat-square) | **Reliable in the background** | No step relies on page timers (throttled when hidden); delivery is verified and retried. |
-| ![memory](https://img.shields.io/badge/Tool%20memory-ca8a04?style=flat-square) | **The AI doesn't forget** | A one-line reminder per message plus periodic full re-injection. |
-| ![compact](https://img.shields.io/badge/Compact%20prompt-16a34a?style=flat-square) | **≈ 50 % fewer tokens** | Tools are described as `name(param: type)` signatures instead of JSON Schema. |
-| ![adapter](https://img.shields.io/badge/Adapter%20pattern-2563eb?style=flat-square) | **~40 lines per platform** | A new platform is just a set of selectors. |
-| ![secure](https://img.shields.io/badge/Secure%20by%20design-b91c1c?style=flat-square&logo=letsencrypt&logoColor=white) | **Locked down** | The Python bridge listens on `127.0.0.1`, only accepts `chrome-extension://` origins and supports a token. Websites can't reach your tools. |
-| ![reliable](https://img.shields.io/badge/Reliability-9333ea?style=flat-square) | **No duplicates, auto-reconnect** | Per-call IDs, exponential backoff, keep-alive for the MV3 Service Worker, call history, light/dark UI. |
-| ![parser](https://img.shields.io/badge/Tolerant%20parser-0ea5e9?style=flat-square) | **Badly escaped JSON never hangs the chat** | Windows paths with `\`, raw newlines, unescaped quotes or trailing commas are **repaired**. If it still can't be read, the `server` / `name` / `arguments` *flags* are found separately and each argument is extracted using the tool schema. If nothing works, the AI **is told the exact reason** instead of waiting forever. |
-| ![discover](https://img.shields.io/badge/Auto--discovery-0d9488?style=flat-square) | **Servers detected automatically** | The extension reads `server/servers.json` through the bridge's control port (`http://127.0.0.1:8099/servers`): new MCPs show up on their own and removed ones disappear. A server you delete by hand stays deleted. |
-| ![restart](https://img.shields.io/badge/Easy%20restart-f59e0b?style=flat-square) | **No more "port 8080 in use"** | `--restart` / `--stop` / `--status` / `--reload`, hot reload when `servers.json` is saved, and a restart that closes a previous bridge by itself. |
-| ![retry](https://img.shields.io/badge/Safe%20retry-9333ea?style=flat-square) | **Reconnect without duplicates** | If the server was down *before* the call was sent, the extension waits for the reconnection and retries. If the AI sends several calls in one message, it's told only the first one ran. |
-
 ## 🧰 For advanced users
 
 Everything above can also be done from the terminal.
@@ -218,18 +191,12 @@ python server/mcp_ws_bridge.py --config server/servers.json --stop      # stop t
 python server/install_service.py --uninstall                            # remove auto-start
 ```
 
-On Windows you can also double-click `server\restart_bridge.cmd` / `server\bridge_status.cmd`.
-
 | Port | Purpose |
 |---|---|
 | `8080`, `8081`… | One port per MCP server (you define them in `servers.json`). |
 | `8099` | Bridge control (`/servers`, `/reload`, `/restart`, `/shutdown`). |
 | `8098` | Launcher (`/start`, `/stop`, `/restart`, `/status`). Configurable with `"launcher_port"`. |
 
-- If a bridge is already running, `--config` **reloads** it instead of failing with "port in use".
-- `--restart` only closes `mcp_ws_bridge` processes; if another program owns the port it tells you which and leaves it alone.
-- `servers.json` accepts a BOM (added by PowerShell), a top-level `"control_port"` / `"launcher_port"` and `"disabled": true` per server.
-- A single server without a config file: `python server/mcp_ws_bridge.py --port 8080 --name demo -- python server/examples/demo_mcp_server.py`
 
 ## 📡 Call protocol
 
@@ -247,41 +214,6 @@ Results come back as:
 
 > [!NOTE]
 > The content of `MCP_RESULT` is presented to the AI as *data*, not instructions (prompt-injection mitigation).
-
-### Tolerant formats and error feedback
-
-The parser reads the call in three layers: **1)** strict JSON, **2)** repaired JSON (backslash paths, raw newlines, unescaped or typographic quotes, trailing commas) and **3)** *flags*: `server`, `name` and `arguments` are located separately and each argument is extracted by name using the tool schema. A call is only accepted if the server and tool exist among the active MCPs and the message isn't cut off.
-
-If the AI clearly tried to call a tool but the block can't be read, the extension answers (max. 3 consecutive notices) instead of leaving the chat waiting:
-
-```
-[MCP_RESULT server="bridge" tool="mcp_call" status="format_error"]
-Nothing was executed: your mcp_call block could not be read. Reason: invalid escape sequence (... near: ...)
-[/MCP_RESULT]
-```
-
-> [!NOTE]
-> A path such as `C:\new\test` is ambiguous for any JSON parser (`\n`, `\t`), which is why the prompt always asks for `/` in paths.
-
-In Settings → Limits, **Tool descriptions** controls descriptions included in the prompt: Compact (default) limits tools to 400 characters and parameters to 200; Full sends complete descriptions; Custom sets each limit independently (0 means unlimited). Truncated text is marked. Full descriptions can increase prompt size and token usage. Catalog pages remain compact, while a specific tool lookup returns its full descriptions.
-
-### Paginated catalog (many tools)
-
-With several large MCPs at once (e.g. 329 tools) the full prompt was over 100,000 characters and froze the browser ("page unresponsive", mostly on Gemini). Now, when there are **more than 40 active tools**, the prompt (~2,000 characters) only lists the **connected servers** with their tool and page counts, and the AI queries them with a **local** bridge tool (it never reaches any MCP, needs no permission and is read-only):
-
-```json
-{"mcp_call":{"server":"wmb","name":"list_tools","arguments":{"server":"rea","page":2}}}
-```
-
-| `arguments` | Result |
-|---|---|
-| *(empty)* | Server summary: tool count, pages and most common name prefixes |
-| `server`, `page` | A page of **50** tools (`name(params): description`) and how to ask for the next one |
-| `query` (+ optional `server`) | Word search over name and description, also paginated |
-| `server`, `tool` | Full signature and description of one tool |
-| `limit` | Tools per page (1 – 50) |
-
-The AI pages or searches until it finds the tool, then calls it with its real server; if it already knows the exact name it can call it directly. Small servers are still listed in full in the prompt, and with few tools **everything works exactly as before**. The threshold and page size are the `catalogThreshold` (40; `0` = always catalog) and `catalogPageSize` (50) settings. The tool list is also no longer re-sent to the tab every 10 s when unchanged, and long texts are typed into the chat yielding to the browser every 25 lines.
 
 ## 🔐 Security model
 
@@ -306,23 +238,12 @@ npm run pack  # dist/web-mcp-bridge.zip
 
 ## 🤝 Community & Contributing
 
-**Astrax** is open source and grows with its community. You're welcome to open issues, send pull requests, suggest ideas, try Astrax on other systems or MCP clients, and report bugs. Read [CONTRIBUTING.md](CONTRIBUTING.md) to get started — new adapters are the best first contribution.
-
-Please also read our [Code of Conduct](CODE_OF_CONDUCT.md) before taking part, and report security issues privately by following our [Security Policy](SECURITY.md) (never in a public issue).
+Issues and pull requests are welcome. New adapters are the best first contribution, see [CONTRIBUTING.md](CONTRIBUTING.md). Please read the [Code of Conduct](CODE_OF_CONDUCT.md) and report security problems privately through the [Security Policy](SECURITY.md).
 
 [![Telegram Channel](https://img.shields.io/badge/Telegram-Official%20channel-26A5E4?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/AstraxMCP)
 [![YouTube](https://img.shields.io/badge/YouTube-@AstraxOf-FF0000?style=for-the-badge&logo=youtube&logoColor=white)](https://youtube.com/@AstraxOf)
 [![Creator on Telegram](https://img.shields.io/badge/Creator-@RufusOficial-26A5E4?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/RufusOficial)
 [![Email](https://img.shields.io/badge/Email-avpn497%40gmail.com-EA4335?style=for-the-badge&logo=gmail&logoColor=white)](mailto:avpn497@gmail.com)
-
-> [!TIP]
-> **Looking for more MCP servers to plug into the bridge?** Browse the community-curated [Awesome MCP Servers](https://github.com/punkpeye/awesome-mcp-servers) list.
-
-<div align="center">
-
-[![Awesome MCP Servers](https://img.shields.io/badge/Awesome-MCP%20Servers-fc60a8?style=for-the-badge&logo=awesomelists&logoColor=white)](https://github.com/punkpeye/awesome-mcp-servers)
-
-</div>
 
 If you find the project useful, leave a ⭐ on the repository and subscribe to the channel.
 
