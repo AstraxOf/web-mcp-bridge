@@ -187,8 +187,11 @@
     }
   }
 
-  async function deliver(srv, call, { status, text, raw, note }) {
+  async function deliver(srv, call, result, prefix = '') {
+    const { status, text, raw, note } = result;
     const { autoSend, maxResultChars, reminder } = state.settings;
+    // Chat lleno: el resultado se guarda y se entrega en el chat nuevo.
+    if (contextFull()) { held = { srv, call, result }; return { ok: false }; }
     await paceDelivery();
     const plan = WMB.planResult(raw ?? { content: [{ type: 'text', text }] }, { server: srv.slug, name: call.name, status, maxChars: maxResultChars, longTextAsFile: await longTextAsFile() });
 
@@ -204,9 +207,10 @@
       }
     }
     const tail = reminder !== false && state.tools.length ? `\n${WMB.reminderLine(state.tools, 'result')}` : '';
-    const message = `${plan.build(attached)}${note ? `\n${note}` : ''}${tail}`;
+    const message = `${prefix}${plan.build(attached)}${note ? `\n${note}` : ''}${tail}`;
     const sent = await adapter.sendToolResult(message, { autoSend, settleMs: attached && plan.files.length ? 1500 : 0 });
     lastDeliveredAt = Date.now();
+    if (!sent.ok && contextFull()) held = { srv, call, result };
     widget.log(sent.ok ? 'ok' : 'err', sent.ok ? WMB.t('cb.sentTo', { name: adapter.name }) : sent.error);
     return { ok: sent.ok, message };
   }
@@ -369,6 +373,76 @@
     }
   }
 
+  // ───────────── Ventana de contexto llena → chat nuevo ─────────────
+
+  let busy = 0;          // llamadas en cola o ejecutándose
+  let held = null;       // resultado que no llegó a salir del chat lleno
+  let fullSince = 0;
+  let lastHandoff = 0;
+  let handingOff = false;
+
+  const contextFull = () => adapter.getContextFullButton?.() ?? null;
+
+  /** Espera a que el chat nuevo tenga cuadro de texto y lleve 5 s sin generar (el resumen automático). */
+  async function waitQuiet() {
+    let quiet = 0;
+    for (let i = 0; i < 360 && quiet < 10; i += 1) {
+      await WMB.sleep(500);
+      quiet = adapter.getComposer() && !adapter.isStreaming() ? quiet + 1 : 0;
+    }
+    return quiet >= 10;
+  }
+
+  async function handoffIfFull() {
+    const button = contextFull();
+    if (!button || !state.settings.bridgeEnabled || !state.tools.length) { fullSince = 0; return; }
+    fullSince ||= Date.now();
+    // Si el puente está trabajando se espera a que termine; los 4 s dan tiempo a detectar una llamada recién escrita.
+    if (handingOff || busy > 0 || adapter.isStreaming() || Date.now() - fullSince < 4000 || Date.now() - lastHandoff < 60_000) return;
+    handingOff = true;
+    lastHandoff = Date.now();
+    try {
+      // Un resultado ya pegado pero sin enviar también se conserva.
+      const composer = adapter.getComposer();
+      const draft = composer ? WMB.dom.getText(composer).trim() : '';
+      const unsent = draft.startsWith('[MCP_RESULT') ? draft : '';
+      const oldPath = location.pathname;
+      widget.log('ok', 'Ventana de contexto llena: abriendo chat nuevo…');
+      button.click();
+      const opened = await WMB.waitFor(() => location.pathname !== oldPath || !contextFull(), { timeout: 30_000, interval: 500 });
+      if (!opened || !(await waitQuiet())) { widget.log('err', 'El chat nuevo no quedó listo.'); return; }
+
+      const needsPrompt = !hasInstructions();
+      const prefix = needsPrompt ? `${WMB.buildSystemPrompt(state.tools)}\n\n---\n` : '';
+      adapter.markActivity();
+      let ok;
+      if (held) {
+        const pending = held;
+        held = null;
+        ({ ok } = await deliver(pending.srv, pending.call, pending.result, prefix));
+      } else {
+        const sent = await adapter.sendToolResult(`${prefix}${unsent || 'continúa'}`, { autoSend: state.settings.autoSend });
+        ok = sent.ok;
+        if (!ok) widget.log('err', sent.error);
+      }
+      if (ok && needsPrompt) {
+        sessionStorage.setItem(INJECT_KEY, WMB.toolsSignature(state.tools));
+        resetTurns();
+        widget.update({ injection: 'ok' });
+      }
+    } finally {
+      handingOff = false;
+      fullSince = 0;
+    }
+  }
+
+  (async () => {
+    while (WMB.extensionAlive()) {
+      await WMB.sleep(1500);
+      try { await handoffIfFull(); } catch (err) { widget.log('err', WMB.t('cb.log.error', { msg: err.message })); }
+    }
+  })();
+
   // ───────────── Instrucciones, recordatorio y reenvío periódico ─────────────
 
   let injecting = false;
@@ -458,7 +532,8 @@
       (detected) => {
         // Se procesan en serie para no mezclar resultados.
         detected.seq = ++callSeq; // v1.7.1
-        queue = queue.then(() => processCall(detected));
+        busy += 1;
+        queue = queue.then(() => processCall(detected)).finally(() => { busy -= 1; });
       },
       {
         onDone: ({ text }) => {

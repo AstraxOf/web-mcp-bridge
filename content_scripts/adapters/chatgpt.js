@@ -207,6 +207,22 @@
       });
     }
 
+    /** Botón «Nuevo chat» del aviso «Ventana de contexto llena» (no el de la barra lateral). */
+    getContextFullButton() {
+      const notice = /ventana de contexto llena|resumen autom[aá]tico de esta conversaci[oó]n|context window (is )?full|automatic summary of this conversation/i;
+      for (const button of document.querySelectorAll('main button')) {
+        if (!/^(nuevo chat|new chat)$/i.test((button.textContent || '').trim())) continue;
+        let el = button.parentElement;
+        // Solo unos pocos niveles: un mensaje que cite la frase no debe contar como aviso.
+        for (let depth = 0; el && depth < 4 && el.tagName !== 'MAIN'; depth += 1, el = el.parentElement) {
+          if (!notice.test(el.textContent || '')) continue;
+          if (!button.disabled && !button.closest(USER_SEL) && inActiveThread(button)) return button;
+          break;
+        }
+      }
+      return null;
+    }
+
     hasInstructions(signature) {
       const marker = `[WMB:${signature}]`;
       const composer = this.getComposer();
